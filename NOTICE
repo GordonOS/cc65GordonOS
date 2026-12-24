@@ -97,6 +97,8 @@ GordonOS modifications
   - Added libsrc/gos/ (crt0.s and ctype.s for the GordonOS target) and
     modified libsrc/Makefile so lib/gos.lib is built from libsrc/gos plus
     common/, runtime/ and zlib/ only.
+  - Removed test/dasm (it requires the stripped da65 tool) and updated
+    test/Makefile accordingly.
   - Removed the cc65 target-driver modules libsrc/dbg, libsrc/em,
     libsrc/joystick, libsrc/mouse, libsrc/serial, libsrc/tgi,
     libsrc/common/tgi_colors.s and their headers/asminc files; libsrc/conio

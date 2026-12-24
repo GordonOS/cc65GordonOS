@@ -1,3 +1,4 @@
+# GordonOS fork modification (see NOTICE): test/dasm removed with da65.
 # ---- Display info during parsing phase ----
 SILENT:=$(findstring s,$(word 1, $(MAKEFLAGS)))
 ifneq ($(SILENT),s)
@@ -35,7 +36,6 @@ test:
 
 continue:
 	@$(MAKE) $(PD) -C asm all $(PQ)
-	@$(MAKE) $(PD) -C dasm all $(PQ)
 	@$(MAKE) $(PD) -C val all $(PQ)
 	@$(MAKE) $(PD) -C ref all $(PQ)
 	@$(MAKE) $(PD) -C err all $(PQ)
@@ -53,7 +53,6 @@ success_message:
 
 mostlyclean:
 	@$(MAKE) $(PD) -C asm clean $(PQ)
-	@$(MAKE) $(PD) -C dasm clean $(PQ)
 	@$(MAKE) $(PD) -C val clean $(PQ)
 	@$(MAKE) $(PD) -C ref clean $(PQ)
 	@$(MAKE) $(PD) -C err clean $(PQ)
