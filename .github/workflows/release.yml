@@ -1,9 +1,9 @@
 name: package-release
 
 # Build prebuilt cc65GordonOS toolchain archives for Linux, Windows and macOS
-# and attach them to a GitHub Release. The binaries are built from the pinned
-# base commit (d8260a3a6) so their version string matches GordonOS's toolchain
-# pin. Push a tag matching v2.19-gos* or run this workflow manually.
+# from the triggering commit and attach them to a GitHub Release. The VERSION
+# file keeps the reported build id at Git d8260a3a6 so it matches GordonOS's
+# toolchain pin. Push a tag matching v2.19-gos* or run this workflow manually.
 
 on:
   push:
@@ -14,14 +14,10 @@ on:
       tag:
         description: Release tag
         required: true
-        default: v2.19-gos1
+        default: v2.19-gos2
 
 permissions:
   contents: write
-
-env:
-  CC65_REF: d8260a3a6d13fd72a3c197f302aca590ed52deba
-  ASSET_STEM: cc65GordonOS-d8260a3a6
 
 jobs:
   create-release:
@@ -43,9 +39,9 @@ jobs:
         run: |
           TAG="${{ steps.tag.outputs.tag }}"
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$CC65_REF" \
-              --title "GordonOS cc65 fork base ($CC65_REF)" \
-              --notes "Prebuilt GordonOS cc65 fork toolchain archives for Linux, Windows and macOS (\`-t gos\`, \`gos.lib\`, \`cfg/gos.cfg\`)."
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "GordonOS cc65 fork toolchain $TAG" \
+              --notes "Prebuilt GordonOS cc65 fork toolchain archives for Linux, Windows and macOS (\`-t gos\`, direct GOS output format, \`gos.lib\`, \`cfg/gos.cfg\`)."
           fi
 
   linux-x64:
@@ -54,7 +50,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          ref: d8260a3a6d13fd72a3c197f302aca590ed52deba
+          ref: ${{ github.sha }}
       - name: Build and verify
         run: |
           set -eu
@@ -63,13 +59,15 @@ jobs:
           ./bin/cc65 --version 2>&1 | grep -q "V2.19 - Git d8260a3a6"
           test -f lib/gos.lib
           test -f cfg/gos.cfg
+          test -f VERSION
+          grep -q "format = gos" cfg/gos.cfg
       - name: Package and upload
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.create-release.outputs.tag }}
         run: |
           set -eu
-          ASSET="${ASSET_STEM}-linux-x64.tar.gz"
+          ASSET="cc65GordonOS-${TAG}-linux-x64.tar.gz"
           tar -czf "$ASSET" bin lib/gos.lib cfg include asminc
           gh release upload "$TAG" "$ASSET" --repo "$GITHUB_REPOSITORY" --clobber
 
@@ -79,7 +77,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          ref: d8260a3a6d13fd72a3c197f302aca590ed52deba
+          ref: ${{ github.sha }}
       - uses: msys2/setup-msys2@v2
         with:
           msystem: MINGW64
@@ -94,6 +92,8 @@ jobs:
           ./bin/cc65.exe --version 2>&1 | grep -q "V2.19 - Git d8260a3a6"
           test -f lib/gos.lib
           test -f cfg/gos.cfg
+          test -f VERSION
+          grep -q "format = gos" cfg/gos.cfg
       - name: Package and upload
         shell: pwsh
         env:
@@ -101,7 +101,7 @@ jobs:
           TAG: ${{ needs.create-release.outputs.tag }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $asset = "$env:ASSET_STEM-windows-x64.zip"
+          $asset = "cc65GordonOS-$env:TAG-windows-x64.zip"
           Compress-Archive -Path bin, lib/gos.lib, cfg, include, asminc -DestinationPath $asset -Force
           gh release upload "$env:TAG" "$asset" --repo "$env:GITHUB_REPOSITORY" --clobber
 
@@ -115,7 +115,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          ref: d8260a3a6d13fd72a3c197f302aca590ed52deba
+          ref: ${{ github.sha }}
       - name: Build and verify
         run: |
           set -eu
@@ -124,6 +124,8 @@ jobs:
           ./bin/cc65 --version 2>&1 | grep -q "V2.19 - Git d8260a3a6"
           test -f lib/gos.lib
           test -f cfg/gos.cfg
+          test -f VERSION
+          grep -q "format = gos" cfg/gos.cfg
       - name: Package and upload
         env:
           GH_TOKEN: ${{ github.token }}
@@ -135,6 +137,6 @@ jobs:
             x86_64) arch=x64 ;;
             arm64) arch=arm64 ;;
           esac
-          ASSET="${ASSET_STEM}-macos-${arch}.tar.gz"
+          ASSET="cc65GordonOS-${TAG}-macos-${arch}.tar.gz"
           tar -czf "$ASSET" bin lib/gos.lib cfg include asminc
           gh release upload "$TAG" "$ASSET" --repo "$GITHUB_REPOSITORY" --clobber
