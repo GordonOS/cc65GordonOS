@@ -1,0 +1,65 @@
+GordonOS cc65 fork - NOTICE
+===========================
+
+This repository (https://github.com/GordonOS/cc65GordonOS) is a modified fork
+of the cc65 cross-compiler suite. It is maintained by the GordonOS project and
+is not the official cc65 repository.
+
+Upstream project
+----------------
+
+  cc65 - a freeware C compiler for 6502 based systems
+  https://github.com/cc65/cc65
+  https://cc65.github.io
+
+  cc65 was founded by John R. Dunning (original compiler and runtime) and
+  Ullrich von Bassewitz (modernisation, compiler and runtime rewrite), with
+  contributions from the cc65 team and many external contributors. See
+  README.md and the upstream history for the full credits.
+
+Fork point
+----------
+
+  Upstream master commit 568b49d4794efd9e65b376452a2ea2883dde4363
+  (2026-12-18). Commits after that point are GordonOS modifications.
+
+Intent
+------
+
+  This fork exists to provide a GordonOS-specific cc65 toolchain: a stripped
+  compiler, assembler, linker, archiver and runtime tree for GordonOS C tasks,
+  with a custom `gos` target and later optimisations for speed and code size.
+  The fork may diverge substantially from upstream cc65. It is not affiliated
+  with, sponsored by, or endorsed by the cc65 project or its authors.
+
+Licensing and attribution
+-------------------------
+
+  The upstream cc65 suite is distributed under the zlib licence; see LICENSE
+  (kept unchanged and unaltered). Copyright and licence notices in all upstream
+  files are retained. Third-party files included by upstream with their own
+  notices (for example test/CPYRIGHT.LCC, if present in this tree) remain under
+  those notices and must not be stripped of their notices.
+
+  Under the zlib licence:
+
+  1. The origin of this software is not misrepresented: this repository is a
+     modified version of cc65, not the original cc65 software.
+
+  2. Altered source versions are plainly marked as such: this README.md carries
+     the GordonOS fork notice, this NOTICE records the fork point and intent,
+     and source files changed by GordonOS are marked as modified in their
+     headers (or in the modification list below). The fork's git history
+     identifies every change relative to the fork point.
+
+  3. The zlib notice is not removed or altered from any source distribution;
+     LICENSE is preserved verbatim.
+
+  No endorsement by the cc65 project or its authors is claimed or implied.
+  Names and marks belong to their respective owners.
+
+GordonOS modifications at this notice's initial commit
+------------------------------------------------------
+
+  - README.md: added the GordonOS fork notice.
+  - NOTICE: added this notice.

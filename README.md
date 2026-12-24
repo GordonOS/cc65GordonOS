@@ -1,6 +1,21 @@
 The cc65 cross-compiler suite
 =============================
 
+> **GordonOS fork notice:** This repository is a modified fork of the cc65
+> project ([cc65/cc65](https://github.com/cc65/cc65)) maintained by the GordonOS
+> project ([GordonOS/cc65GordonOS](https://github.com/GordonOS/cc65GordonOS)).
+> It is **not** the official cc65 repository and is not affiliated with or
+> endorsed by the cc65 project or its authors. The fork exists to provide a
+> stripped, GordonOS-specific cc65 toolchain and a custom `gos` target for
+> GordonOS C tasks, prioritising faster and smaller generated code; it may
+> diverge substantially from upstream. It is based on upstream `master` commit
+> `568b49d4794efd9e65b376452a2ea2883dde4363` (2026-12-18) and all changes after
+> that point are GordonOS modifications.
+>
+> The cc65 zlib licence and all original copyright and licence notices are
+> retained; see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE). Altered source
+> versions are plainly marked as modified, as required by the zlib licence.
+
 cc65 is a complete cross-development package for 65(C)02 systems,
 including a powerful macro assembler, a C compiler, linker, archiver,
 simulator and several other tools.  cc65 has C and runtime library
