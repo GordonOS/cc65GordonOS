@@ -59,6 +59,8 @@
 
 
 #include <stdio.h>
+
+/* GordonOS fork modification (see NOTICE): default target is gos. */
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
@@ -1550,8 +1552,8 @@ int main (int argc, char* argv [])
     CmdInit (&GRC,  CmdPath, "grc65");
     xfree (CmdPath);
 
-    /* Our default target is the C64 instead of "none" */
-    Target = TGT_C64;
+    /* GordonOS fork: the default target is gos instead of C64/none */
+    Target = TGT_GOS;
 
     /* Check the parameters */
     I = 1;

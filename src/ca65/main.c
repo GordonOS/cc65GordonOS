@@ -34,6 +34,8 @@
 
 
 #include <stdio.h>
+
+/* GordonOS fork modification (see NOTICE): added TGT_GOS target. */
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -194,15 +196,6 @@ static void NewSymbol (const char* SymName, long Val)
 
 
 
-static void CBMSystem (const char* Sys)
-/* Define a CBM system */
-{
-    NewSymbol ("__CBM__", 1);
-    NewSymbol (Sys, 1);
-}
-
-
-
 static void DefineCpuSymbols (void)
 /* Define all the symbols to evaluate .cpu. These were previously in cpu.mac. */
 {
@@ -250,130 +243,12 @@ static void SetSys (const char* Sys)
         case TGT_NONE:
             break;
 
+        case TGT_GOS:
+            NewSymbol ("__GOS__", 1);
+            break;
+
         case TGT_MODULE:
             AbEnd ("Cannot use 'module' as a target for the assembler");
-            break;
-
-        case TGT_ATARI2600:
-            NewSymbol ("__ATARI2600__", 1);
-            break;
-
-        case TGT_ATARI5200:
-            NewSymbol ("__ATARI5200__", 1);
-            break;
-
-        case TGT_ATARI7800:
-            NewSymbol ("__ATARI7800__", 1);
-            break;
-
-        case TGT_ATARI:
-            NewSymbol ("__ATARI__", 1);
-            break;
-
-        case TGT_ATARIXL:
-            NewSymbol ("__ATARI__", 1);
-            NewSymbol ("__ATARIXL__", 1);
-            break;
-
-        case TGT_C16:
-            CBMSystem ("__C16__");
-            break;
-
-        case TGT_C64:
-            CBMSystem ("__C64__");
-            break;
-
-        case TGT_C65:
-            CBMSystem ("__C65__");
-            break;
-
-        case TGT_VIC20:
-            CBMSystem ("__VIC20__");
-            break;
-
-        case TGT_C128:
-            CBMSystem ("__C128__");
-            break;
-
-        case TGT_PLUS4:
-            CBMSystem ("__C16__");
-            NewSymbol ("__PLUS4__", 1);
-            break;
-
-        case TGT_CBM510:
-            CBMSystem ("__CBM510__");
-            break;
-
-        case TGT_CBM610:
-            CBMSystem ("__CBM610__");
-            break;
-
-        case TGT_PET:
-            CBMSystem ("__PET__");
-            break;
-
-        case TGT_BBC:
-            NewSymbol ("__BBC__", 1);
-            break;
-
-        case TGT_APPLE2:
-            NewSymbol ("__APPLE2__", 1);
-            break;
-
-        case TGT_APPLE2ENH:
-            NewSymbol ("__APPLE2__", 1);
-            NewSymbol ("__APPLE2ENH__", 1);
-            break;
-
-        case TGT_APPLE3:
-            NewSymbol ("__APPLE3__", 1);
-            break;
-
-        case TGT_GAMATE:
-            NewSymbol ("__GAMATE__", 1);
-            break;
-
-        case TGT_GEOS_CBM_DA:
-        case TGT_GEOS_CBM_PRINTER:
-        case TGT_GEOS_CBM_INPUT:
-        case TGT_GEOS_CBM_INPUT128:
-        case TGT_GEOS_CBM:
-            /* Do not handle as a CBM system */
-            NewSymbol ("__GEOS__", 1);
-            NewSymbol ("__GEOS_CBM__", 1);
-            break;
-
-        case TGT_CREATIVISION:
-            NewSymbol ("__CREATIVISION__", 1);
-            break;
-
-        case TGT_GEOS_APPLE:
-            NewSymbol ("__GEOS__", 1);
-            NewSymbol ("__GEOS_APPLE__", 1);
-            break;
-
-        case TGT_LUNIX:
-            NewSymbol ("__LUNIX__", 1);
-            break;
-
-        case TGT_ATMOS:
-            NewSymbol ("__ATMOS__", 1);
-            break;
-
-        case TGT_TELESTRAT:
-             NewSymbol ("__TELESTRAT__", 1);
-             break;
-
-        case TGT_NES:
-            NewSymbol ("__NES__", 1);
-            break;
-
-        case TGT_SUPERVISION:
-            NewSymbol ("__SUPERVISION__", 1);
-            break;
-
-        case TGT_LYNX:
-            NewSymbol ("__LYNX__", 1);
             break;
 
         case TGT_SIM6502:
@@ -384,41 +259,8 @@ static void SetSys (const char* Sys)
             NewSymbol ("__SIM65C02__", 1);
             break;
 
-        case TGT_OSIC1P:
-            NewSymbol ("__OSIC1P__", 1);
-            break;
-
-        case TGT_PCENGINE:
-            NewSymbol ("__PCE__", 1);
-            break;
-
-        case TGT_CX16:
-            CBMSystem ("__CX16__");
-            break;
-
-        case TGT_SYM1:
-            NewSymbol ("__SYM1__", 1);
-            break;
-
-        case TGT_MEGA65:
-            CBMSystem ("__MEGA65__");
-            break;
-
-        case TGT_KIM1:
-            NewSymbol ("__KIM1__", 1);
-            break;
-
-        case TGT_RP6502:
-            NewSymbol ("__RP6502__", 1);
-            break;
-
-        case TGT_AGAT:
-            NewSymbol ("__AGAT__", 1);
-            break;
-
         default:
             AbEnd ("Invalid target name: '%s'", Sys);
-
     }
 
     /* Initialize the translation tables for the target system */

@@ -1,3 +1,4 @@
+# GordonOS fork modification (see NOTICE).
 # ---- Display info during parsing phase ----
 SILENT:=$(findstring s,$(word 1, $(MAKEFLAGS)))
 ifneq ($(SILENT),s)
@@ -8,18 +9,12 @@ ifneq ($(shell echo),)
   CMD_EXE = 1
 endif
 
-PROGS = ar65     \
-        ca65     \
-        cc65     \
-        chrcvt65 \
-        cl65     \
-        co65     \
-        da65     \
-        grc65    \
-        ld65     \
-        od65     \
-        sim65    \
-        sp65
+PROGS = ar65 \
+        ca65 \
+        cc65 \
+        cl65 \
+        ld65 \
+        sim65
 
 .PHONY: all mostlyclean clean install zip avail unavail bin $(PROGS)
 

@@ -46,11 +46,11 @@ Licensing and attribution
   1. The origin of this software is not misrepresented: this repository is a
      modified version of cc65, not the original cc65 software.
 
-  2. Altered source versions are plainly marked as such: this README.md carries
-     the GordonOS fork notice, this NOTICE records the fork point and intent,
-     and source files changed by GordonOS are marked as modified in their
-     headers (or in the modification list below). The fork's git history
-     identifies every change relative to the fork point.
+  2. Altered source versions are plainly marked as such: README.md carries the
+     GordonOS fork notice, this NOTICE records the fork point and intent,
+     modified source and build files carry a "GordonOS fork modification"
+     marker, and the fork's git history identifies every change relative to
+     the fork point.
 
   3. The zlib notice is not removed or altered from any source distribution;
      LICENSE is preserved verbatim.
@@ -58,8 +58,28 @@ Licensing and attribution
   No endorsement by the cc65 project or its authors is claimed or implied.
   Names and marks belong to their respective owners.
 
-GordonOS modifications at this notice's initial commit
-------------------------------------------------------
+GordonOS modifications
+----------------------
+
+  Stripped fork (strip-toolchain branch):
+
+  - Removed non-GordonOS target libraries, configs, headers and assembler
+    includes under libsrc/, cfg/, include/ and asminc/ (test-only targets
+    none, sim6502 and sim65c02 and the upstream test suite are retained for
+    compiler regression testing).
+  - Removed host tools chrcvt65, co65, da65, grc65, od65 and sp65, plus
+    samples/, targettest/, util/, target-specific documentation and upstream
+    CI/release files.
+  - Modified Makefile, src/Makefile and libsrc/Makefile for the stripped
+    single-target build and test-only libraries.
+  - Modified src/common/target.h and src/common/target.c: added the gos
+    target and pruned the target table to the retained targets.
+  - Modified src/cc65/main.c, src/ca65/main.c and src/cl65/main.c: added
+    __GOS__ target definitions and made gos the default cl65 target.
+  - Updated README.md to describe the stripped GordonOS fork and its build.
+  - Deleted or removed upstream files as listed in the git history.
+
+  Initial visible-fork notice commit:
 
   - README.md: added the GordonOS fork notice.
   - NOTICE: added this notice.

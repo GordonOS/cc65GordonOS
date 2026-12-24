@@ -1,126 +1,119 @@
-The cc65 cross-compiler suite
-=============================
+cc65GordonOS - GordonOS fork of cc65
+====================================
 
 > **GordonOS fork notice:** This repository is a modified fork of the cc65
 > project ([cc65/cc65](https://github.com/cc65/cc65)) maintained by the GordonOS
 > project ([GordonOS/cc65GordonOS](https://github.com/GordonOS/cc65GordonOS)).
 > It is **not** the official cc65 repository and is not affiliated with or
-> endorsed by the cc65 project or its authors. The fork exists to provide a
-> stripped, GordonOS-specific cc65 toolchain and a custom `gos` target for
-> GordonOS C tasks, prioritising faster and smaller generated code; it may
-> diverge substantially from upstream. It is based on upstream `master` commit
-> `568b49d4794efd9e65b376452a2ea2883dde4363` (2026-12-18) and all changes after
-> that point are GordonOS modifications.
+> endorsed by the cc65 project or its authors. It is based on upstream `master`
+> commit `568b49d4794efd9e65b376452a2ea2883dde4363` (2026-12-18); all changes
+> after that point are GordonOS modifications and this source tree is no longer
+> the original cc65 software.
 >
 > The cc65 zlib licence and all original copyright and licence notices are
-> retained; see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE). Altered source
-> versions are plainly marked as modified, as required by the zlib licence.
+> retained; see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE).
 
-cc65 is a complete cross-development package for 65(C)02 systems,
-including a powerful macro assembler, a C compiler, linker, archiver,
-simulator and several other tools.  cc65 has C and runtime library
-support for many of the old 6502 machines.  For details look at
-the [cc65 web site](https://cc65.github.io):
+What this fork is
+-----------------
 
-| Company / People        | Machine / Environment               |
-|-------------------------|-------------------------------------|
-| Apple                   | Apple II                            |
-|                         | Apple IIe enhanced                  |
-|                         | Apple III                           |
-| Atari                   | Atari 400/800                       |
-|                         | Atari 2600                          |
-|                         | Atari 5200                          |
-|                         | Atari 7800                          |
-|                         | Atari XL                            |
-|                         | Lynx                                |
-| Tangerine               | Oric Atmos                          |
-| Eureka                  | Oric Telestrat                      |
-| Acorn                   | BBC series                          |
-| Commodore               | C128                                |
-|                         | C16                                 |
-|                         | C64                                 |
-|                         | CBM 510/610                         |
-|                         | PET                                 |
-|                         | Plus/4                              |
-|                         | VIC-20                              |
-| VTech                   | CreatiVision                        |
-| Commander X16 Community | Commander X16                       |
-| Bit Corporation         | Gamate                              |
-| Berkeley Softworks      | GEOS (Apple/CBM)                    |
-| LUnix Team              | LUnix (C64)                         |
-| MEGA                    | MEGA65                              |
-| Nintendo                | Nintendo Entertainment System (NES) |
-| Ohio Scientific         | OSI C1P                             |
-| MOS Technology, Inc.    | KIM-1                               |
-| NEC                     | PC Engine (PCE)                     |
-| Rumbledethumps          | Picocomputer 6502 (RP6502)          |
-| Watara                  | Watara/QuickShot Supervision        |
-| Synertek                | SYM-1                               |
-| USSR                    | Agat-7/9                            |
+`cc65GordonOS` is a stripped cc65 toolchain for GordonOS. Its purpose is the
+GordonOS C toolchain: compiling GordonOS C tasks and libraries with a custom
+`gos` target, with later GordonOS-specific optimisations for speed and code
+size. It diverges freely from upstream and is not intended as a general cc65
+distribution; for full cc65 support of other systems use the upstream project
+at <https://github.com/cc65/cc65>.
 
-A generic configuration to adapt cc65 to new targets is also around.
+The fork currently keeps:
 
-## People
+- Host tools: `ar65`, `ca65`, `cc65`, `cl65`, `ld65` and `sim65`.
+- The `gos` target (currently built from the generic `none` runtime sources;
+  see `cfg/` and `libsrc/`).
+- Test-only support for the upstream compiler regression suite: the `none`,
+  `sim6502` and `sim65c02` target libraries/configs, `libsrc/sim6502` and
+  `test/`. These are not shipped to GordonOS and are not built by `make lib`.
 
-cc65 is originally based on the "Small C" compiler by Ron Cain and
-enhanced by James E. Hendrix.
+Removed relative to upstream: all other target libraries, configs, headers and
+assembler includes; the other host tools (`chrcvt65`, `co65`, `da65`, `grc65`,
+`od65`, `sp65`); `samples/`, `targettest/`, `util/`; target-specific
+documentation; and upstream CI/release files. Many hardware-target entries are
+also removed from the compiler's target table.
 
-### Project founders
+Building
+--------
 
-* John R. Dunning: [original implementation](https://public.websites.umich.edu/~archive/atari/8bit/Languages/Cc65/)
-  of the C compiler and runtime library, Atari hosted.
-* Ullrich von Bassewitz:
-  * moved Dunning's code to modern systems,
-  * rewrote most parts of the compiler,
-  * rewrote all of the runtime library.
+Requirements: a C compiler (`gcc` or `cc`), `make`, `ar`, and standard POSIX
+shell tools. The build runs on the host; it is not a C64 program.
 
-### Core team members
+```sh
+make bin          # build the host tools into bin/
+make lib          # build lib/gos.lib
+make libtest      # build test-only none.lib, sim6502.lib, sim65c02.lib
+make test         # run the upstream compiler regression suite (needs libtest)
+make clean        # remove build outputs
+```
 
-* [Christian Groessler](https://github.com/groessler): Atari, Atari5200, and CreatiVision library Maintainer
-* [Colin Leroy-Mira](https://github.com/colinleroy): Apple II library Maintainer
-* [dqh](https://github.com/dqh-au): GHA help
-* [Greg King](https://github.com/greg-king5): all around hackery
-* [groepaz](https://github.com/mrdudz): CBM library, Project Maintainer
-* [Oliver Schmidt](https://github.com/oliverschmidt): Apple II library Maintainer
+`make` uses `CC`/`AR` from the Makefile (override with `make CC=... AR=...`).
+A build tree provides the layout GordonOS expects:
 
-### External contributors
+- `bin/{ar65,ca65,cc65,cl65,ld65,sim65}`
+- `lib/gos.lib` (plus test-only libraries after `make libtest`)
+- `cfg/` (target configuration; `cfg/gos.cfg` is the GordonOS target config)
+- `include/` and `asminc/` (C and assembly headers for the retained libraries)
 
-* [acqn](https://github.com/acqn): various compiler fixes
-* [jedeoric](https://github.com/jedeoric): Telestrat target
-* [jmr](https://github.com/jmr): compiler fixes
-* [karrika](https://github.com/karrika): Atari 7800 target
-* [Stephan Mühlstrasser](https://github.com/smuehlst): osic1p target
-* [Wayne Parham](https://github.com/WayneParham): Sym-1 target
-* [Dave Plummer](https://github.com/davepl): KIM-1 target
-* [Rumbledethumps](https://github.com/rumbledethumps): RP6502 target
+Using this fork from GordonOS is driven by the GordonOS repository's
+`tools/cc-build.py` and its toolchain scripts; the fork does not contain
+GordonOS task sources or the GordonOS runtime (those live in `gordon-os` under
+`src/c/` and `src/clib/`).
 
-*(The above list is incomplete, if you feel left out - please speak up or add yourself in a PR)*
+Layout
+------
 
-For a complete list look at the [full team list](https://github.com/orgs/cc65/teams)
-or the list of [all contributors](https://github.com/cc65/cc65/graphs/contributors).
+| Path | Contents |
+|---|---|
+| `src/` | Host tool sources: `common/`, `cc65/`, `ca65/`, `ld65/`, `cl65/`, `ar65/`, `sim65/` |
+| `libsrc/` | Runtime/library sources for `gos` and the test-only targets (`none`, `sim6502`), plus shared `common/`, `runtime/`, `conio/`, `em/`, `joystick/`, `mouse/`, `serial/`, `tgi/`, `zlib/`, `dbg/` |
+| `cfg/` | Linker configs for `none`, `sim6502`, `sim65c02` (test support; `gos.cfg` to follow) |
+| `include/` | Retained C headers for the libraries and tests (target hardware headers removed) |
+| `asminc/` | Retained assembler include files (target hardware includes removed) |
+| `test/` | Upstream compiler/assembler/linker regression tests (kept for future optimiser validation) |
+| `doc/` | Core tool and library documentation; target-specific docs removed |
 
-# Contact
+Documentation and upstream resources
+------------------------------------
 
-For general discussion, questions, etc subscribe to the
-[mailing list](https://cc65.github.io/mailing-lists.html)
-or use the [github discussions](https://github.com/cc65/cc65/discussions).
+- Upstream cc65 documentation: <https://cc65.github.io/doc>
+- The retained tool manuals are under `doc/`: `cc65.sgml`, `ca65.sgml`,
+  `ld65.sgml`, `cl65.sgml`, `ar65.sgml`, `library.sgml`, `customizing.sgml`,
+  `coding.sgml` and related files.
+- Upstream project and issue tracker: <https://github.com/cc65/cc65>
+- GordonOS-specific fork issues and changes belong to
+  <https://github.com/GordonOS/cc65GordonOS>, not the upstream project.
 
-Some of us may also be around on IRC [#cc65](https://web.libera.chat/#cc65) on libera.chat.
+Credits and upstream project
+----------------------------
 
-# Documentation
+cc65 is a complete cross-development package for 65(C)02 systems, originally
+based on the "Small C" compiler by Ron Cain and enhanced by James E. Hendrix.
+The original cc65 implementation was written by John R. Dunning; Ullrich von
+Bassewitz moved it to modern systems and rewrote most of the compiler and
+runtime library. The cc65 team and many external contributors have maintained
+and extended it since. See the upstream repository for the full history and
+contributor list: <https://github.com/cc65/cc65>.
 
-* The main [Documentation](https://cc65.github.io/doc) for users and
-  developers.
-* Info on [Contributing](Contributing.md) to the CC65 project. Please
-  read this before working on something you want to contribute, and
-  before reporting bugs.
-* The [Wiki](https://github.com/cc65/wiki/wiki) contains some extra info
-  that does not fit into the regular documentation.
+Founders:
 
-# Downloads
+- John R. Dunning: original implementation of the C compiler and runtime library.
+- Ullrich von Bassewitz: modernisation, compiler and runtime library rewrite.
 
-* [Windows 64bit Snapshot](https://sourceforge.net/projects/cc65/files/cc65-snapshot-win64.zip)
-* [Windows 32bit Snapshot](https://sourceforge.net/projects/cc65/files/cc65-snapshot-win32.zip)
-* [Linux Snapshot DEB and RPM](https://software.opensuse.org/download.html?project=home%3Astrik&package=cc65)
+Upstream team and contributors include Christian Groessler, Colin Leroy-Mira,
+dqh, Greg King, groepaz, Oliver Schmidt, acqn, jedeoric, jmr, karrika,
+Stephan Mühlstrasser, Wayne Parham, Dave Plummer and Rumbledethumps; see the
+[upstream team list](https://github.com/orgs/cc65/teams) and
+[contributors](https://github.com/cc65/cc65/graphs/contributors).
 
-[![Snapshot Build](https://github.com/cc65/cc65/actions/workflows/snapshot-on-push-master.yml/badge.svg?branch=master)](https://github.com/cc65/cc65/actions/workflows/snapshot-on-push-master.yml)
+Licence
+-------
+
+cc65 is distributed under the zlib licence; see [`LICENSE`](LICENSE) (kept
+unchanged) and [`NOTICE`](NOTICE) for attribution, the fork point, modification
+marking and third-party notices carried by the upstream tree.
