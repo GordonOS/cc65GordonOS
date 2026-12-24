@@ -26,8 +26,8 @@ at <https://github.com/cc65/cc65>.
 The fork currently keeps:
 
 - Host tools: `ar65`, `ca65`, `cc65`, `cl65`, `ld65` and `sim65`.
-- The `gos` target (currently built from the generic `none` runtime sources;
-  see `cfg/` and `libsrc/`).
+- The `gos` target (`cfg/gos.cfg`, parameterised with weak linker symbols, and
+  `lib/gos.lib`, currently built from the generic `none` runtime sources).
 - Test-only support for the upstream compiler regression suite: the `none`,
   `sim6502` and `sim65c02` target libraries/configs, `libsrc/sim6502` and
   `test/`. These are not shipped to GordonOS and are not built by `make lib`.
@@ -72,7 +72,7 @@ Layout
 |---|---|
 | `src/` | Host tool sources: `common/`, `cc65/`, `ca65/`, `ld65/`, `cl65/`, `ar65/`, `sim65/` |
 | `libsrc/` | Runtime/library sources for `gos` and the test-only targets (`none`, `sim6502`), plus shared `common/`, `runtime/`, `conio/`, `em/`, `joystick/`, `mouse/`, `serial/`, `tgi/`, `zlib/`, `dbg/` |
-| `cfg/` | Linker configs for `none`, `sim6502`, `sim65c02` (test support; `gos.cfg` to follow) |
+| `cfg/` | Linker configs for `gos` (weak-symbol parameterised via `ld65 -D`), plus `none`, `sim6502`, `sim65c02` (test support) |
 | `include/` | Retained C headers for the libraries and tests (target hardware headers removed) |
 | `asminc/` | Retained assembler include files (target hardware includes removed) |
 | `test/` | Upstream compiler/assembler/linker regression tests (kept for future optimiser validation) |

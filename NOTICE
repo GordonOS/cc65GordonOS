@@ -76,6 +76,9 @@ GordonOS modifications
     target and pruned the target table to the retained targets.
   - Modified src/cc65/main.c, src/ca65/main.c and src/cl65/main.c: added
     __GOS__ target definitions and made gos the default cl65 target.
+  - Added cfg/gos.cfg: the GordonOS target config, parameterised with weak
+    linker symbols overridden through ld65 -D (CRT_ZP, ZEROPAGE, origin and
+    MAIN limit).
   - Updated README.md to describe the stripped GordonOS fork and its build.
   - Deleted or removed upstream files as listed in the git history.
 
