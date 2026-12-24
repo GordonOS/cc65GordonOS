@@ -1,3 +1,5 @@
+; GordonOS fork modification (see NOTICE): drop TOS with incsp2 instead of
+; addysp1 for fewer cycles; A/X result and clobber contract unchanged.
 ;
 ; Ullrich von Bassewitz, 05.08.1998
 ;
@@ -5,7 +7,7 @@
 ;
 
         .export         tossuba0, tossubax
-        .import         addysp1
+        .import         incsp2
         .importzp       c_sp
 
 ; AX = TOS - AX
@@ -29,5 +31,5 @@ tossubax:
         adc     (c_sp),y        ; Subtract high byte
         tax                     ; High byte into X
         pla                     ; Restore low byte
-        jmp     addysp1         ; drop TOS
+        jmp     incsp2          ; drop TOS (2 bytes, no Y setup)
 

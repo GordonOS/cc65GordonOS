@@ -26,8 +26,9 @@ at <https://github.com/cc65/cc65>.
 The fork currently keeps:
 
 - Host tools: `ar65`, `ca65`, `cc65`, `cl65`, `ld65` and `sim65`.
-- The `gos` target (`cfg/gos.cfg`, parameterised with weak linker symbols, and
-  `lib/gos.lib`, currently built from the generic `none` runtime sources).
+- The `gos` target (`cfg/gos.cfg`, parameterised with weak linker symbols)
+  and the owned `lib/gos.lib` built from `libsrc/gos` plus the shared
+  `common`, `runtime` and `zlib` sources.
 - The ld65 `gos` output format (`BINFMT_GOS`, selected by `FILES { %O: format = gos; }`
   in `cfg/gos.cfg` and `cfg/gos-ovl.cfg`): `ld65 -t gos` writes the GordonOS 256-byte
   header, code body, high-byte fixup table and `$FFFF` sentinel in one link.
@@ -63,7 +64,7 @@ shell tools. The build runs on the host; it is not a C64 program.
 make bin          # build the host tools into bin/
 make lib          # build lib/gos.lib
 make libtest      # build test-only none.lib, sim6502.lib, sim65c02.lib
-make test         # run the compiler regression suite plus test/gos (needs libtest and Python 3)
+make test         # run the compiler regression suite plus test/gos (needs lib, libtest and Python 3)
 make clean        # remove build outputs
 ```
 
@@ -72,7 +73,8 @@ A build tree provides the layout GordonOS expects:
 
 - `bin/{ar65,ca65,cc65,cl65,ld65,sim65}`
 - `lib/gos.lib` (plus test-only libraries after `make libtest`)
-- `cfg/` (target configuration; `cfg/gos.cfg` is the GordonOS target config)
+- `cfg/` (target configuration; `cfg/gos.cfg` and `cfg/gos-ovl.cfg` are the
+  GordonOS task/library and overlay configs)
 - `include/` and `asminc/` (C and assembly headers for the retained libraries)
 
 Using this fork from GordonOS is driven by the GordonOS repository's
@@ -88,8 +90,31 @@ contains `bin/`, `lib/gos.lib`, `cfg/`, `include/` and `asminc/`. Extract one
 anywhere and point GordonOS's
 `CC65_DIR` / `vs64.cc65InstallDir` at it (or let GordonOS's
 `tools/bootstrap-toolchain.ps1` download it). The release workflow in
-`.github/workflows/release.yml` builds these archives from the pinned base
-commit.
+`.github/workflows/release.yml` builds these archives from the triggering
+commit; `VERSION` pins the reported build id to `Git d8260a3a6`.
+
+Owned `gos.lib` (GordonOS target runtime)
+----------------------------------------
+
+`make lib` builds `lib/gos.lib` from `libsrc/gos/` (target `crt0.s` and
+`ctype.s`) plus the shared `common/`, `runtime/` and `zlib/` sources. The cc65
+target-driver library modules (`conio`, `dbg`, `em`, `joystick`, `mouse`,
+`serial`, `tgi`) and their headers/assembler includes were removed from the
+fork; `conio` sources remain only for the test-only `none`/`sim6502`/`sim65c02`
+libraries. C access to GordonOS's own libraries stays in the GordonOS repo's
+`src/clib/gos.spec` (`kMouseCall`, `kJoyCall`, `kSidPlay`, `kIpcPost`,
+`kOvInit`, `kFpCall`, `kDir*`, `kReu*`, etc.) and all 16 `LIB_*` ids are bound
+there.
+
+The compiler/runtime helper ABI is unchanged: every helper keeps its exact
+cc65 symbol contract and calling convention, and the fixed `CRT_ZP` block,
+`c_sp`/`sp` aliases and zero-page layout stay intact. Current `lib/gos.lib`
+has 400 members and is about 859 KB (down from 506 members / 1,380 KB);
+`test/gos/check-lib.py` checks the required compiler/stdlib members are
+present, that no removed target-driver members reappear, and prints the
+member count and size. The only tuned helpers so far are `tossubax`
+(`libsrc/runtime/sub.s`), which drops TOS with `incsp2` instead of `addysp1`,
+and `fgets` (`libsrc/common/fgets.s`), which lost one unused BSS byte.
 
 Layout
 ------
@@ -97,11 +122,11 @@ Layout
 | Path | Contents |
 |---|---|
 | `src/` | Host tool sources: `common/`, `cc65/`, `ca65/`, `ld65/`, `cl65/`, `ar65/`, `sim65/` |
-| `libsrc/` | Runtime/library sources for `gos` and the test-only targets (`none`, `sim6502`), plus shared `common/`, `runtime/`, `conio/`, `em/`, `joystick/`, `mouse/`, `serial/`, `tgi/`, `zlib/`, `dbg/` |
+| `libsrc/` | `gos/` (target sources), shared `common/`, `runtime/`, `zlib/`, and test-only `none/`, `sim6502/` and `conio/` (conio is only in test libraries, not in `gos.lib`) |
 | `cfg/` | Linker configs for `gos` (`gos.cfg` tasks/libraries and `gos-ovl.cfg` C overlays, weak-symbol parameterised via `ld65 -D`; both select the `gos` output format), plus `none`, `sim6502`, `sim65c02` (test support) |
-| `include/` | Retained C headers for the libraries and tests (target hardware headers removed) |
-| `asminc/` | Retained assembler include files (target hardware includes removed) |
-| `test/` | Upstream compiler/assembler/linker regression tests, plus `test/gos` (ld65 GOS output format contract and negative tests, run by `make test` or `python3 test/gos/run.py`) |
+| `include/` | Retained C headers for the generic runtime and tests (cc65 target-driver headers removed; `conio.h` stays for the test-only libraries) |
+| `asminc/` | Retained assembler include files (cc65 target-driver includes removed) |
+| `test/` | Upstream compiler/assembler/linker regression tests, plus `test/gos` (ld65 GOS output format contract and negative tests and the `gos.lib` member check, run by `make test` or `make -C test/gos`) |
 | `doc/` | Core tool and library documentation; target-specific docs removed |
 
 Documentation and upstream resources

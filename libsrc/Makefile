@@ -111,24 +111,17 @@ CA65FLAGS = -g
 CC65FLAGS = -g -Or -W error
 
 ifeq ($(TARGET),gos)
-  SRCDIR = none
+  SRCDIR = gos
+  # GordonOS owns its target runtime: exclude cc65 target-driver modules
+  # (conio/dbg/em/joystick/mouse/serial/tgi, now removed from this fork).
+  SRCDIRS = $(SRCDIR) common runtime zlib
 else ifeq ($(TARGET),sim65c02)
   SRCDIR = sim6502
+  SRCDIRS = $(SRCDIR) common conio runtime zlib
 else
   SRCDIR = $(TARGET)
+  SRCDIRS = $(SRCDIR) common conio runtime zlib
 endif
-
-SRCDIRS = $(SRCDIR)  \
-          common     \
-          conio      \
-          dbg        \
-          em         \
-          joystick   \
-          mouse      \
-          runtime    \
-          serial     \
-          tgi        \
-          zlib
 
 vpath %.s $(SRCDIRS)
 vpath %.c $(SRCDIRS)

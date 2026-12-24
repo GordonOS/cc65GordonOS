@@ -1,3 +1,4 @@
+; GordonOS fork modification (see NOTICE): removed an unused BSS byte.
 ;
 ; Colin Leroy-Mira, 2024
 ;
@@ -111,7 +112,6 @@ stopped_at_first_char:
 
         .bss
 
-c:      .res 1
 buf:    .res 2
 size:   .res 2
 didread:.res 1

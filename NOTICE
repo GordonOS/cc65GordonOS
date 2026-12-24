@@ -91,8 +91,19 @@ GordonOS modifications
     (header ignored by the consumer, body and fixup table extracted).
   - Added VERSION and made src/Makefile read the reported build id from it
     unless BUILD_ID is passed explicitly.
-  - Added test/gos (ld65 GOS output format contract and negative tests) and
-    hooked it into test/Makefile.
+  - Added test/gos (ld65 GOS output format contract and negative tests, plus
+    check-lib.py for the owned gos.lib member check) and hooked it into
+    test/Makefile.
+  - Added libsrc/gos/ (crt0.s and ctype.s for the GordonOS target) and
+    modified libsrc/Makefile so lib/gos.lib is built from libsrc/gos plus
+    common/, runtime/ and zlib/ only.
+  - Removed the cc65 target-driver modules libsrc/dbg, libsrc/em,
+    libsrc/joystick, libsrc/mouse, libsrc/serial, libsrc/tgi,
+    libsrc/common/tgi_colors.s and their headers/asminc files; libsrc/conio
+    is retained only for the test-only target libraries and is excluded from
+    gos.lib.
+  - Modified libsrc/runtime/sub.s (tossubax drops TOS with incsp2 instead of
+    addysp1) and libsrc/common/fgets.s (removed one unused BSS byte).
   - Deleted or removed upstream files as listed in the git history.
 
   Initial visible-fork notice commit:
