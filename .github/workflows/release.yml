@@ -60,7 +60,7 @@ jobs:
           set -eu
           BUILD_ID="Git d8260a3a6" make -j4 bin lib
           ./bin/cc65 --version
-          ./bin/cc65 --version | grep -q "V2.19 - Git d8260a3a6"
+          ./bin/cc65 --version 2>&1 | grep -q "V2.19 - Git d8260a3a6"
           test -f lib/gos.lib
           test -f cfg/gos.cfg
       - name: Package and upload
@@ -91,7 +91,7 @@ jobs:
           set -eu
           BUILD_ID="Git d8260a3a6" make -j4 bin lib
           ./bin/cc65.exe --version
-          ./bin/cc65.exe --version | grep -q "V2.19 - Git d8260a3a6"
+          ./bin/cc65.exe --version 2>&1 | grep -q "V2.19 - Git d8260a3a6"
           test -f lib/gos.lib
           test -f cfg/gos.cfg
       - name: Package and upload
@@ -121,7 +121,7 @@ jobs:
           set -eu
           BUILD_ID="Git d8260a3a6" make -j4 bin lib
           ./bin/cc65 --version
-          ./bin/cc65 --version | grep -q "V2.19 - Git d8260a3a6"
+          ./bin/cc65 --version 2>&1 | grep -q "V2.19 - Git d8260a3a6"
           test -f lib/gos.lib
           test -f cfg/gos.cfg
       - name: Package and upload
