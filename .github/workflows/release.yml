@@ -58,7 +58,7 @@ jobs:
       - name: Build and verify
         run: |
           set -eu
-          make -j4 bin lib
+          BUILD_ID="Git d8260a3a6" make -j4 bin lib
           ./bin/cc65 --version
           ./bin/cc65 --version | grep -q "V2.19 - Git d8260a3a6"
           test -f lib/gos.lib
@@ -89,7 +89,7 @@ jobs:
         shell: msys2 {0}
         run: |
           set -eu
-          make -j4 bin lib
+          BUILD_ID="Git d8260a3a6" make -j4 bin lib
           ./bin/cc65.exe --version
           ./bin/cc65.exe --version | grep -q "V2.19 - Git d8260a3a6"
           test -f lib/gos.lib
@@ -119,7 +119,7 @@ jobs:
       - name: Build and verify
         run: |
           set -eu
-          make -j4 bin lib
+          BUILD_ID="Git d8260a3a6" make -j4 bin lib
           ./bin/cc65 --version
           ./bin/cc65 --version | grep -q "V2.19 - Git d8260a3a6"
           test -f lib/gos.lib
