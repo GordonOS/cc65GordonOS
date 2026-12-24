@@ -65,6 +65,16 @@ Using this fork from GordonOS is driven by the GordonOS repository's
 GordonOS task sources or the GordonOS runtime (those live in `gordon-os` under
 `src/c/` and `src/clib/`).
 
+Developers who only build GordonOS C tasks do not need to clone or build this
+repository: the GitHub Releases carry prebuilt toolchain archives for Linux
+(`linux-x64.tar.gz`), Windows (`windows-x64.zip`) and macOS (`macos-x64.tar.gz`
+and `macos-arm64.tar.gz`), each containing `bin/`, `lib/gos.lib`, `cfg/`,
+`include/` and `asminc/`. Extract one anywhere and point GordonOS's
+`CC65_DIR` / `vs64.cc65InstallDir` at it (or let GordonOS's
+`tools/bootstrap-toolchain.ps1` download it). The release workflow in
+`.github/workflows/release.yml` builds these archives from the pinned base
+commit.
+
 Layout
 ------
 

@@ -80,6 +80,8 @@ GordonOS modifications
     linker symbols overridden through ld65 -D (CRT_ZP, ZEROPAGE, origin and
     MAIN limit).
   - Updated README.md to describe the stripped GordonOS fork and its build.
+  - Added .github/workflows/release.yml to build and publish prebuilt toolchain
+    archives for Linux, Windows and macOS from the pinned base commit.
   - Deleted or removed upstream files as listed in the git history.
 
   Initial visible-fork notice commit:
