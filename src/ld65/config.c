@@ -52,6 +52,8 @@
 #include "xmalloc.h"
 #include "xsprintf.h"
 
+/* GordonOS fork modification (see NOTICE): added the GOS output format. */
+
 /* ld65 */
 #include "alignment.h"
 #include "bin.h"
@@ -63,6 +65,7 @@
 #include "exports.h"
 #include "expr.h"
 #include "global.h"
+#include "gos.h"
 #include "memarea.h"
 #include "o65.h"
 #include "objdata.h"
@@ -151,6 +154,7 @@ static Collection       CfgSymbols = STATIC_COLLECTION_INITIALIZER;
 static BinDesc* BinFmtDesc      = 0;
 static O65Desc* O65FmtDesc      = 0;
 static XexDesc* XexFmtDesc      = 0;
+static GosDesc* GosFmtDesc      = 0;
 
 
 
@@ -549,6 +553,7 @@ static void ParseFiles (void)
         {   "O65",      CFGTOK_O65      },
         {   "BIN",      CFGTOK_BIN      },
         {   "BINARY",   CFGTOK_BIN      },
+        {   "GOS",      CFGTOK_GOS      },
     };
 
 
@@ -611,6 +616,10 @@ static void ParseFiles (void)
 
                         case CFGTOK_ATARIEXE:
                             F->Format = BINFMT_ATARIEXE;
+                            break;
+
+                        case CFGTOK_GOS:
+                            F->Format = BINFMT_GOS;
                             break;
 
                         default:
@@ -1099,6 +1108,7 @@ static void ParseFormats (void)
         {   "BIN",      CFGTOK_BIN      },
         {   "BINARY",   CFGTOK_BIN      },
         {   "ATARI",    CFGTOK_ATARIEXE },
+        {   "GOS",      CFGTOK_GOS      },
     };
 
     while (CfgTok == CFGTOK_IDENT) {
@@ -1125,6 +1135,10 @@ static void ParseFormats (void)
 
             case CFGTOK_BIN:
                 /* No attribibutes available */
+                break;
+
+            case CFGTOK_GOS:
+                /* No attributes available */
                 break;
 
             default:
@@ -1667,6 +1681,7 @@ void CfgRead (void)
     BinFmtDesc = NewBinDesc ();
     O65FmtDesc = NewO65Desc ();
     XexFmtDesc = NewXexDesc ();
+    GosFmtDesc = NewGosDesc ();
 
     /* If we have a config name given, open the file, otherwise we will read
     ** from a buffer.
@@ -2251,6 +2266,10 @@ void CfgWriteTarget (void)
 
                     case BINFMT_ATARIEXE:
                         XexWriteTarget (XexFmtDesc, F);
+                        break;
+
+                    case BINFMT_GOS:
+                        GosWriteTarget (GosFmtDesc, F);
                         break;
 
                     default:

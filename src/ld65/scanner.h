@@ -38,6 +38,8 @@
 
 
 
+/* GordonOS fork modification (see NOTICE): added GOS format token. */
+
 /* common */
 #include "filepos.h"
 #include "strbuf.h"
@@ -112,6 +114,7 @@ typedef enum {
     CFGTOK_ATARIEXE,
     CFGTOK_O65,
     CFGTOK_BIN,
+    CFGTOK_GOS,
 
     CFGTOK_SMALL,
     CFGTOK_LARGE,

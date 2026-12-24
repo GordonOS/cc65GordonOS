@@ -69,7 +69,11 @@ ifdef USER_CFLAGS
 endif
 
 ifndef BUILD_ID
-  BUILD_ID := Git $(shell git rev-parse --short HEAD 2>$(NULLDEV) || svnversion 2>$(NULLDEV))
+  ifneq ($(wildcard ../VERSION),)
+    BUILD_ID := $(shell cat ../VERSION)
+  else
+    BUILD_ID := Git $(shell git rev-parse --short HEAD 2>$(NULLDEV) || svnversion 2>$(NULLDEV))
+  endif
   ifneq ($(words $(BUILD_ID)),2)
     BUILD_ID := N/A
   endif

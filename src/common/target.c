@@ -101,7 +101,7 @@ static const TargetProperties PropertyTable[TGT_COUNT] = {
     { "module",         CPU_6502,       BINFMT_O65,         CTNone  },
     { "sim6502",        CPU_6502,       BINFMT_BINARY,      CTNone  },
     { "sim65c02",       CPU_65C02,      BINFMT_BINARY,      CTNone  },
-    { "gos",            CPU_6502,       BINFMT_BINARY,      CTNone  },
+    { "gos",            CPU_6502,       BINFMT_GOS,         CTNone  },
 };
 
 /* Target system */

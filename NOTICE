@@ -82,6 +82,15 @@ GordonOS modifications
   - Updated README.md to describe the stripped GordonOS fork and its build.
   - Added .github/workflows/release.yml to build and publish prebuilt toolchain
     archives for Linux, Windows and macOS from the pinned base commit.
+  - Added src/ld65/gos.c and src/ld65/gos.h and the BINFMT_GOS output format
+    (GOS config token in src/ld65/config.c and src/ld65/scanner.h, format
+    registration in src/common/target.h, src/common/target.c and
+    src/ld65/binfmt.c, and FILES format=gos in cfg/gos.cfg): one-link emission
+    of the GordonOS header, body, high-byte fixup table and sentinel.
+  - Added VERSION and made src/Makefile read the reported build id from it
+    unless BUILD_ID is passed explicitly.
+  - Added test/gos (ld65 GOS output format contract and negative tests) and
+    hooked it into test/Makefile.
   - Deleted or removed upstream files as listed in the git history.
 
   Initial visible-fork notice commit:

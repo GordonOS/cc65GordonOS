@@ -28,6 +28,18 @@ The fork currently keeps:
 - Host tools: `ar65`, `ca65`, `cc65`, `cl65`, `ld65` and `sim65`.
 - The `gos` target (`cfg/gos.cfg`, parameterised with weak linker symbols, and
   `lib/gos.lib`, currently built from the generic `none` runtime sources).
+- The ld65 `gos` output format (`BINFMT_GOS`, selected by `FILES { %O: format = gos; }`
+  in `cfg/gos.cfg`): `ld65 -t gos` writes the GordonOS 256-byte header, code body,
+  high-byte fixup table and `$FFFF` sentinel in one link. Fixups are derived from
+  the linker expressions evaluated at the base layout and at +$100/+$200 page
+  shifts of the output memory area. Header metadata is passed as numeric linker
+  symbols (`__GOS_HDR_FLAGS__`, `__GOS_HDR_DATA_SIZE__`, `__GOS_HDR_ZP_BASE__`,
+  `__GOS_HDR_ZP_LEN__`, `__GOS_HDR_LIBMASK__`, `__GOS_HDR_ABI__`,
+  `__GOS_HDR_NAME_LEN__`, `__GOS_HDR_NAME0__`...); layout symbols are
+  `__GOS_START__`, `__GOS_CRT_ZP_BASE__`/`__GOS_CRT_ZP_LEN__`,
+  `__GOS_ZP_BASE__`/`__GOS_ZP_LEN__` and `__GOS_MAIN_LIMIT__`.
+- `VERSION` pins the reported build id (`Git d8260a3a6`, so binaries print
+  `V2.19 - Git d8260a3a6`) independently of later branch commits.
 - Test-only support for the upstream compiler regression suite: the `none`,
   `sim6502` and `sim65c02` target libraries/configs, `libsrc/sim6502` and
   `test/`. These are not shipped to GordonOS and are not built by `make lib`.
@@ -48,7 +60,7 @@ shell tools. The build runs on the host; it is not a C64 program.
 make bin          # build the host tools into bin/
 make lib          # build lib/gos.lib
 make libtest      # build test-only none.lib, sim6502.lib, sim65c02.lib
-make test         # run the upstream compiler regression suite (needs libtest)
+make test         # run the compiler regression suite plus test/gos (needs libtest and Python 3)
 make clean        # remove build outputs
 ```
 
@@ -67,9 +79,10 @@ GordonOS task sources or the GordonOS runtime (those live in `gordon-os` under
 
 Developers who only build GordonOS C tasks do not need to clone or build this
 repository: the GitHub Releases carry prebuilt toolchain archives for Linux
-(`linux-x64.tar.gz`), Windows (`windows-x64.zip`) and macOS (`macos-x64.tar.gz`
-and `macos-arm64.tar.gz`), each containing `bin/`, `lib/gos.lib`, `cfg/`,
-`include/` and `asminc/`. Extract one anywhere and point GordonOS's
+(`linux-x64.tar.gz`) and Windows (`windows-x64.zip`); the release workflow also
+builds macOS (`macos-x64.tar.gz` and `macos-arm64.tar.gz`) when run. Each archive
+contains `bin/`, `lib/gos.lib`, `cfg/`, `include/` and `asminc/`. Extract one
+anywhere and point GordonOS's
 `CC65_DIR` / `vs64.cc65InstallDir` at it (or let GordonOS's
 `tools/bootstrap-toolchain.ps1` download it). The release workflow in
 `.github/workflows/release.yml` builds these archives from the pinned base
@@ -82,10 +95,10 @@ Layout
 |---|---|
 | `src/` | Host tool sources: `common/`, `cc65/`, `ca65/`, `ld65/`, `cl65/`, `ar65/`, `sim65/` |
 | `libsrc/` | Runtime/library sources for `gos` and the test-only targets (`none`, `sim6502`), plus shared `common/`, `runtime/`, `conio/`, `em/`, `joystick/`, `mouse/`, `serial/`, `tgi/`, `zlib/`, `dbg/` |
-| `cfg/` | Linker configs for `gos` (weak-symbol parameterised via `ld65 -D`), plus `none`, `sim6502`, `sim65c02` (test support) |
+| `cfg/` | Linker configs for `gos` (weak-symbol parameterised via `ld65 -D`; selects the `gos` output format), plus `none`, `sim6502`, `sim65c02` (test support) |
 | `include/` | Retained C headers for the libraries and tests (target hardware headers removed) |
 | `asminc/` | Retained assembler include files (target hardware includes removed) |
-| `test/` | Upstream compiler/assembler/linker regression tests (kept for future optimiser validation) |
+| `test/` | Upstream compiler/assembler/linker regression tests, plus `test/gos` (ld65 GOS output format contract and negative tests, run by `make test` or `python3 test/gos/run.py`) |
 | `doc/` | Core tool and library documentation; target-specific docs removed |
 
 Documentation and upstream resources
