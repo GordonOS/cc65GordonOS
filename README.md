@@ -29,8 +29,11 @@ The fork currently keeps:
 - The `gos` target (`cfg/gos.cfg`, parameterised with weak linker symbols, and
   `lib/gos.lib`, currently built from the generic `none` runtime sources).
 - The ld65 `gos` output format (`BINFMT_GOS`, selected by `FILES { %O: format = gos; }`
-  in `cfg/gos.cfg`): `ld65 -t gos` writes the GordonOS 256-byte header, code body,
-  high-byte fixup table and `$FFFF` sentinel in one link. Fixups are derived from
+  in `cfg/gos.cfg` and `cfg/gos-ovl.cfg`): `ld65 -t gos` writes the GordonOS 256-byte
+  header, code body, high-byte fixup table and `$FFFF` sentinel in one link.
+  `cfg/gos-ovl.cfg` is the overlay container config (its header is ignored; the GOS
+  output gives C overlays their body and fixup table directly, with task symbols in
+  the resident body range exported relative to its `__OVL_START__`). Fixups are derived from
   the linker expressions evaluated at the base layout and at +$100/+$200 page
   shifts of the output memory area. Header metadata is passed as numeric linker
   symbols (`__GOS_HDR_FLAGS__`, `__GOS_HDR_DATA_SIZE__`, `__GOS_HDR_ZP_BASE__`,
@@ -95,7 +98,7 @@ Layout
 |---|---|
 | `src/` | Host tool sources: `common/`, `cc65/`, `ca65/`, `ld65/`, `cl65/`, `ar65/`, `sim65/` |
 | `libsrc/` | Runtime/library sources for `gos` and the test-only targets (`none`, `sim6502`), plus shared `common/`, `runtime/`, `conio/`, `em/`, `joystick/`, `mouse/`, `serial/`, `tgi/`, `zlib/`, `dbg/` |
-| `cfg/` | Linker configs for `gos` (weak-symbol parameterised via `ld65 -D`; selects the `gos` output format), plus `none`, `sim6502`, `sim65c02` (test support) |
+| `cfg/` | Linker configs for `gos` (`gos.cfg` tasks/libraries and `gos-ovl.cfg` C overlays, weak-symbol parameterised via `ld65 -D`; both select the `gos` output format), plus `none`, `sim6502`, `sim65c02` (test support) |
 | `include/` | Retained C headers for the libraries and tests (target hardware headers removed) |
 | `asminc/` | Retained assembler include files (target hardware includes removed) |
 | `test/` | Upstream compiler/assembler/linker regression tests, plus `test/gos` (ld65 GOS output format contract and negative tests, run by `make test` or `python3 test/gos/run.py`) |

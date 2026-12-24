@@ -85,8 +85,10 @@ GordonOS modifications
   - Added src/ld65/gos.c and src/ld65/gos.h and the BINFMT_GOS output format
     (GOS config token in src/ld65/config.c and src/ld65/scanner.h, format
     registration in src/common/target.h, src/common/target.c and
-    src/ld65/binfmt.c, and FILES format=gos in cfg/gos.cfg): one-link emission
-    of the GordonOS header, body, high-byte fixup table and sentinel.
+    src/ld65/binfmt.c, and FILES format=gos in cfg/gos.cfg and
+    cfg/gos-ovl.cfg): one-link emission of the GordonOS header, body,
+    high-byte fixup table and sentinel. cfg/gos-ovl.cfg serves C overlays
+    (header ignored by the consumer, body and fixup table extracted).
   - Added VERSION and made src/Makefile read the reported build id from it
     unless BUILD_ID is passed explicitly.
   - Added test/gos (ld65 GOS output format contract and negative tests) and
