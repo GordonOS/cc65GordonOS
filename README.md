@@ -93,6 +93,25 @@ anywhere and point GordonOS's
 `.github/workflows/release.yml` builds these archives from the triggering
 commit; `VERSION` pins the reported build id to `Git d8260a3a6`.
 
+Whole-program mode (GordonOS fork)
+----------------------------------
+
+`cc65 --whole-program` (also `cl65 -Wc --whole-program`, or
+`tools/cc-build.py --whole-program` in the GordonOS repo) enables the fork's
+opt-in whole-program dead static data elimination. It is off by default; with
+the flag off the compiler output is unchanged.
+
+In this mode the compiler drops unreferenced `static` objects after parsing:
+tentative (BSS) static definitions, and initialized static DATA/RODATA blocks
+whose symbols are never referenced in the translation unit. Exported/non-static
+symbols, referenced statics, functions, runtime helpers and the shared library
+boundary are unchanged. Existing literal pooling already merges duplicate
+read-only literals within a translation unit. Limitations: references are
+tracked per translation unit (there is no cross-unit inlining, LTO IR or
+interprocedural constant propagation yet), a string literal referenced only by
+a removed initialized static pointer may still be emitted, and references from
+unreachable static functions conservatively keep a static object alive.
+
 Owned `gos.lib` (GordonOS target runtime)
 ----------------------------------------
 

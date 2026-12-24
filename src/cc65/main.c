@@ -143,7 +143,8 @@ static void Usage (void)
             "  --verbose\t\t\tIncrease verbosity\n"
             "  --version\t\t\tPrint the compiler version number\n"
             "  --warnings-as-errors\t\tTreat warnings as errors\n"
-            "  --writable-strings\t\tMake string literals writable\n",
+            "  --writable-strings\t\tMake string literals writable\n"
+            "  --whole-program\t\tGordonOS fork: whole-program dead static data elimination\n",
             ProgName);
 }
 
@@ -838,6 +839,15 @@ static void OptWritableStrings (const char* Opt attribute ((unused)),
 
 
 
+static void OptWholeProgram (const char* Opt attribute ((unused)),
+                             const char* Arg attribute ((unused)))
+/* GordonOS fork: enable whole-program dead static data elimination */
+{
+    IS_Set (&WholeProgram, 1);
+}
+
+
+
 int main (int argc, char* argv[])
 {
     /* Program long options */
@@ -879,6 +889,7 @@ int main (int argc, char* argv[])
         { "--version",              0,      OptVersion              },
         { "--warnings-as-errors",   0,      OptWarningsAsErrors     },
         { "--writable-strings",     0,      OptWritableStrings      },
+        { "--whole-program",        0,      OptWholeProgram         },
     };
 
     unsigned I;

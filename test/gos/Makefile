@@ -8,6 +8,7 @@ PYTHON ?= python3
 all:
 	$(PYTHON) run.py
 	$(PYTHON) check-lib.py
+	$(PYTHON) check-whole-program.py
 
 clean:
 	-$(RM) -r ../../testwrk/gos
