@@ -93,6 +93,22 @@ anywhere and point GordonOS's
 `.github/workflows/release.yml` builds these archives from the triggering
 commit; `VERSION` pins the reported build id to `Git d8260a3a6`.
 
+Reduced fastcall stack traffic (`--gos-stack-opt`, GordonOS fork)
+-----------------------------------------------------------------
+
+`cc65 --gos-stack-opt` (also `cl65 -Wc --gos-stack-opt`, or
+`tools/cc-build.py --gos-stack-opt` in the GordonOS repo) shortens the
+compiler's uniform fastcall-parameter access at function entry. After
+`jsr pusha`/`jsr pushax`, A/X are still the pushed values and Y is already 0,
+so a reload sequence such as
+`ldy #$00; lda (c_sp),y` or
+`ldy #$01; lda (c_sp),y; tax; dey; lda (c_sp),y`
+is replaced by `ora #$00`, preserving A/X/Y and the N/Z flags while removing
+the stack load. It is off by default; default output is unchanged. This is a
+reduced-frame codegen pass, not a full stackless calling convention; no
+register-bank or fixed `CRT_ZP` layout change is made. On the GordonOS C
+corpus it shrinks 12 tasks by 78 B total and cuts `csprdm1` cycles by ~7.2k.
+
 Whole-program mode (GordonOS fork)
 ----------------------------------
 

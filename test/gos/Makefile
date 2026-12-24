@@ -9,6 +9,7 @@ all:
 	$(PYTHON) run.py
 	$(PYTHON) check-lib.py
 	$(PYTHON) check-whole-program.py
+	$(PYTHON) check-stack-opt.py
 
 clean:
 	-$(RM) -r ../../testwrk/gos

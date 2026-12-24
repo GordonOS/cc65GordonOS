@@ -1245,3 +1245,75 @@ unsigned OptTosPushPop (CodeSeg* S)
     /* Return the number of changes made */
     return Changes;
 }
+
+
+
+
+unsigned OptGosStackReload (CodeSeg* S)
+/* GordonOS fork: remove redundant reloads of fastcall parameters that were
+** just pushed by jsr pusha/pushax at function entry.
+**
+**   jsr pusha            jsr pusha
+**   ldy #$00        ->   ora #$00
+**   lda (c_sp),y
+**
+**   jsr pushax
+**   ldy #$01             jsr pushax
+**   lda (c_sp),y    ->   ora #$00
+**   tax
+**   dey
+**   lda (c_sp),y
+**
+** pusha/pushax preserve A/X and leave Y = 0; `ora #$00` keeps A and sets the
+** same N/Z flags as the removed final LDA. The two patterns are the compiler's
+** uniform fastcall-parameter access at function entry.
+*/
+{
+    unsigned Changes = 0;
+    unsigned I;
+
+    I = 0;
+    while (I < CS_GetEntryCount (S)) {
+        CodeEntry* E0 = CS_GetEntry (S, I);
+        CodeEntry* L1 = (I + 1 < CS_GetEntryCount (S)) ? CS_GetEntry (S, I + 1) : 0;
+        CodeEntry* L2 = (I + 2 < CS_GetEntryCount (S)) ? CS_GetEntry (S, I + 2) : 0;
+
+        if (CE_IsCallTo (E0, "pusha") &&
+            L1 != 0 && L2 != 0 && !CE_HasLabel (L1) && !CE_HasLabel (L2) &&
+            L1->OPC == OP65_LDY && L1->AM == AM65_IMM && CE_IsKnownImm (L1, 0) &&
+            L2->OPC == OP65_LDA && L2->AM == AM65_ZP_INDY &&
+            strcmp (L2->Arg, "c_sp") == 0) {
+            CodeEntry* X = NewCodeEntry (OP65_ORA, AM65_IMM, "$00", 0, L1->LI);
+            CS_InsertEntry (S, X, I + 1);
+            CS_DelEntries (S, I + 2, 2);
+            ++Changes;
+            I += 2;
+            continue;
+        }
+
+        if (CE_IsCallTo (E0, "pushax") && I + 5 < CS_GetEntryCount (S)) {
+            CodeEntry* L3 = CS_GetEntry (S, I + 3);
+            CodeEntry* L4 = CS_GetEntry (S, I + 4);
+            CodeEntry* L5 = CS_GetEntry (S, I + 5);
+            if (L1 != 0 && L2 != 0 && L3 != 0 && L4 != 0 && L5 != 0 &&
+                !CE_HasLabel (L1) && !CE_HasLabel (L2) &&
+                !CE_HasLabel (L3) && !CE_HasLabel (L4) && !CE_HasLabel (L5) &&
+                L1->OPC == OP65_LDY && L1->AM == AM65_IMM && CE_IsKnownImm (L1, 1) &&
+                L2->OPC == OP65_LDA && L2->AM == AM65_ZP_INDY &&
+                strcmp (L2->Arg, "c_sp") == 0 &&
+                L3->OPC == OP65_TAX &&
+                L4->OPC == OP65_DEY &&
+                L5->OPC == OP65_LDA && L5->AM == AM65_ZP_INDY &&
+                strcmp (L5->Arg, "c_sp") == 0) {
+                CodeEntry* X = NewCodeEntry (OP65_ORA, AM65_IMM, "$00", 0, L1->LI);
+                CS_InsertEntry (S, X, I + 1);
+                CS_DelEntries (S, I + 2, 5);
+                ++Changes;
+                I += 2;
+                continue;
+            }
+        }
+        ++I;
+    }
+    return Changes;
+}

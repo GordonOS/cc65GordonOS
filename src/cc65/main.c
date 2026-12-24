@@ -144,7 +144,8 @@ static void Usage (void)
             "  --version\t\t\tPrint the compiler version number\n"
             "  --warnings-as-errors\t\tTreat warnings as errors\n"
             "  --writable-strings\t\tMake string literals writable\n"
-            "  --whole-program\t\tGordonOS fork: whole-program dead static data elimination\n",
+            "  --whole-program\t\tGordonOS fork: whole-program dead static data elimination\n"
+            "  --gos-stack-opt\t\tGordonOS fork: reduced fastcall stack reloads\n",
             ProgName);
 }
 
@@ -848,6 +849,15 @@ static void OptWholeProgram (const char* Opt attribute ((unused)),
 
 
 
+static void OptGosStackOpt (const char* Opt attribute ((unused)),
+                            const char* Arg attribute ((unused)))
+/* GordonOS fork: enable reduced fastcall stack traffic */
+{
+    IS_Set (&GosStackOpt, 1);
+}
+
+
+
 int main (int argc, char* argv[])
 {
     /* Program long options */
@@ -889,6 +899,7 @@ int main (int argc, char* argv[])
         { "--version",              0,      OptVersion              },
         { "--warnings-as-errors",   0,      OptWarningsAsErrors     },
         { "--writable-strings",     0,      OptWritableStrings      },
+        { "--gos-stack-opt",        0,      OptGosStackOpt          },
         { "--whole-program",        0,      OptWholeProgram         },
     };
 

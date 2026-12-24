@@ -111,6 +111,10 @@ GordonOS modifications
     (track static data line ranges and drop unreferenced static BSS/DATA/RODATA
     after parsing) and src/cc65/dataseg.c and src/cc65/dataseg.h (range
     deletion); added test/gos/check-whole-program.py.
+  - Added the opt-in cc65 --gos-stack-opt pass: modified src/cc65/coptmisc.c
+    and src/cc65/coptmisc.h (OptGosStackReload), src/cc65/codeopt.c,
+    src/cc65/global.c, src/cc65/global.h and src/cc65/main.c (option); added
+    test/gos/check-stack-opt.py.
   - Deleted or removed upstream files as listed in the git history.
 
   Initial visible-fork notice commit:

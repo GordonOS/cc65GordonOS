@@ -67,6 +67,12 @@ unsigned OptDecouple (CodeSeg* S);
 ** Provided that the register values are known of course.
 */
 
+unsigned OptGosStackReload (CodeSeg* S);
+/* GordonOS fork: after jsr pusha/pushax the value is already in A/X; replace
+** a reload of the just-pushed value with `ora #$00` (NZ flags retained, Y=0
+** already from the push helper). Only active with --gos-stack-opt.
+*/
+
 unsigned OptIndLoads1 (CodeSeg* S);
 /* Change
 **
