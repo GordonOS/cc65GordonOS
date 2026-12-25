@@ -59,6 +59,8 @@ unsigned char DefaultBinFmt     = BINFMT_BINARY;
 
 
 
+/* GordonOS fork modification (see NOTICE): added BINFMT_GOS. */
+
 int RelocatableBinFmt (unsigned Format)
 /* Return true if this is a relocatable format, return false otherwise */
 {
@@ -74,6 +76,7 @@ int RelocatableBinFmt (unsigned Format)
 
         case BINFMT_BINARY:
         case BINFMT_ATARIEXE:
+        case BINFMT_GOS:
             Reloc = 0;
             break;
 

@@ -85,6 +85,9 @@ void DS_AddLine (DataSeg* S, const char* Format, ...) attribute ((format(printf,
 void DS_Output (const DataSeg* S);
 /* Output the data segment data to the output file */
 
+void DS_DeleteRange (DataSeg* S, unsigned Start, unsigned End);
+/* GordonOS fork: drop lines in [Start, End) from a data segment */
+
 
 
 /* End of dataseg.h */

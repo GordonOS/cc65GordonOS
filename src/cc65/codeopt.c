@@ -157,6 +157,7 @@ OPTFUNCDEF ( OptDeadCode,                100 );
 OPTFUNCDEF ( OptDeadJumps,               100 );
 OPTFUNCDEF ( OptDecouple,                100 );
 OPTFUNCDEF ( OptDupLoads,                  0 );
+OPTFUNCDEF ( OptGosStackReload,         100 );
 OPTFUNCDEF ( OptGotoSPAdj,                 0 );
 OPTFUNCDEF ( OptIndLoads1,                 0 );
 OPTFUNCDEF ( OptIndLoads2,                 0 );
@@ -297,6 +298,7 @@ static OptFunc* OptFuncs[] = {
     &DOptDeadJumps,
     &DOptDecouple,
     &DOptDupLoads,
+    &DOptGosStackReload,
     &DOptGotoSPAdj,
     &DOptIndLoads1,
     &DOptIndLoads2,
@@ -1032,6 +1034,10 @@ static unsigned RunOptGroup7 (CodeSeg* S)
     */
     if (C) {
         Changes += RunOptFunc (S, &DOptDeadCode, 1);
+    }
+
+    if (IS_Get (&GosStackOpt)) {
+        Changes += RunOptFunc (S, &DOptGosStackReload, 1);
     }
 
     /* Return the number of changes */

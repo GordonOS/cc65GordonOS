@@ -34,6 +34,8 @@
 
 
 #include <stdio.h>
+
+/* GordonOS fork modification (see NOTICE): added TGT_GOS target. */
 #include <string.h>
 #include <stdlib.h>
 #include <errno.h>
@@ -141,17 +143,10 @@ static void Usage (void)
             "  --verbose\t\t\tIncrease verbosity\n"
             "  --version\t\t\tPrint the compiler version number\n"
             "  --warnings-as-errors\t\tTreat warnings as errors\n"
-            "  --writable-strings\t\tMake string literals writable\n",
+            "  --writable-strings\t\tMake string literals writable\n"
+            "  --whole-program\t\tGordonOS fork: whole-program dead static data elimination\n"
+            "  --gos-stack-opt\t\tGordonOS fork: reduced fastcall stack reloads\n",
             ProgName);
-}
-
-
-
-static void cbmsys (const char* sys)
-/* Define a CBM system */
-{
-    DefineNumericMacro ("__CBM__", 1);
-    DefineNumericMacro (sys, 1);
 }
 
 
@@ -164,126 +159,12 @@ static void SetSys (const char* Sys)
         case TGT_NONE:
             break;
 
+        case TGT_GOS:
+            DefineNumericMacro ("__GOS__", 1);
+            break;
+
         case TGT_MODULE:
             AbEnd ("Cannot use 'module' as a target for the compiler");
-            break;
-
-        case TGT_ATARI2600:
-            DefineNumericMacro ("__ATARI2600__", 1);
-            break;
-
-        case TGT_ATARI5200:
-            DefineNumericMacro ("__ATARI5200__", 1);
-            break;
-
-        case TGT_ATARI7800:
-            DefineNumericMacro ("__ATARI7800__", 1);
-            break;
-
-        case TGT_ATARI:
-            DefineNumericMacro ("__ATARI__", 1);
-            break;
-
-        case TGT_ATARIXL:
-            DefineNumericMacro ("__ATARI__", 1);
-            DefineNumericMacro ("__ATARIXL__", 1);
-            break;
-
-        case TGT_C16:
-            cbmsys ("__C16__");
-            break;
-
-        case TGT_C64:
-            cbmsys ("__C64__");
-            break;
-
-        case TGT_VIC20:
-            cbmsys ("__VIC20__");
-            break;
-
-        case TGT_C128:
-            cbmsys ("__C128__");
-            break;
-
-        case TGT_PLUS4:
-            cbmsys ("__C16__");
-            DefineNumericMacro ("__PLUS4__", 1);
-            break;
-
-        case TGT_CBM510:
-            cbmsys ("__CBM510__");
-            break;
-
-        case TGT_CBM610:
-            cbmsys ("__CBM610__");
-            break;
-
-        case TGT_PET:
-            cbmsys ("__PET__");
-            break;
-
-        case TGT_BBC:
-            DefineNumericMacro ("__BBC__", 1);
-            break;
-
-        case TGT_APPLE2:
-            DefineNumericMacro ("__APPLE2__", 1);
-            break;
-
-        case TGT_APPLE2ENH:
-            DefineNumericMacro ("__APPLE2__", 1);
-            DefineNumericMacro ("__APPLE2ENH__", 1);
-            break;
-
-        case TGT_APPLE3:
-            DefineNumericMacro ("__APPLE3__", 1);
-            break;
-
-        case TGT_GAMATE:
-            DefineNumericMacro ("__GAMATE__", 1);
-            break;
-
-        case TGT_GEOS_CBM_DA:
-        case TGT_GEOS_CBM_PRINTER:
-        case TGT_GEOS_CBM_INPUT:
-        case TGT_GEOS_CBM_INPUT128:
-        case TGT_GEOS_CBM:
-            /* Do not handle as a CBM system */
-            DefineNumericMacro ("__GEOS__", 1);
-            DefineNumericMacro ("__GEOS_CBM__", 1);
-            break;
-
-        case TGT_CREATIVISION:
-            DefineNumericMacro ("__CREATIVISION__", 1);
-            break;
-
-        case TGT_GEOS_APPLE:
-            DefineNumericMacro ("__GEOS__", 1);
-            DefineNumericMacro ("__GEOS_APPLE__", 1);
-            break;
-
-        case TGT_LUNIX:
-            DefineNumericMacro ("__LUNIX__", 1);
-            break;
-
-        case TGT_ATMOS:
-            DefineNumericMacro ("__ATMOS__", 1);
-            break;
-
-        case TGT_TELESTRAT:
-            DefineNumericMacro ("__TELESTRAT__", 1);
-            break;
-
-        case TGT_NES:
-            DefineNumericMacro ("__NES__", 1);
-            break;
-
-        case TGT_SUPERVISION:
-            DefineNumericMacro ("__SUPERVISION__", 1);
-            break;
-
-        case TGT_LYNX:
-            DefineNumericMacro ("__LYNX__", 1);
             break;
 
         case TGT_SIM6502:
@@ -292,42 +173,6 @@ static void SetSys (const char* Sys)
 
         case TGT_SIM65C02:
             DefineNumericMacro ("__SIM65C02__", 1);
-            break;
-
-        case TGT_OSIC1P:
-            DefineNumericMacro ("__OSIC1P__", 1);
-            break;
-
-        case TGT_PCENGINE:
-            DefineNumericMacro ("__PCE__", 1);
-            break;
-
-        case TGT_CX16:
-            cbmsys ("__CX16__");
-            break;
-
-        case TGT_SYM1:
-            DefineNumericMacro ("__SYM1__", 1);
-            break;
-
-        case TGT_C65:
-            cbmsys ("__C65__");
-            break;
-
-        case TGT_MEGA65:
-            cbmsys ("__MEGA65__");
-            break;
-
-        case TGT_KIM1:
-            DefineNumericMacro ("__KIM1__", 1);
-            break;
-
-        case TGT_RP6502:
-            DefineNumericMacro ("__RP6502__", 1);
-            break;
-
-        case TGT_AGAT:
-            DefineNumericMacro ("__AGAT__", 1);
             break;
 
         default:
@@ -995,6 +840,24 @@ static void OptWritableStrings (const char* Opt attribute ((unused)),
 
 
 
+static void OptWholeProgram (const char* Opt attribute ((unused)),
+                             const char* Arg attribute ((unused)))
+/* GordonOS fork: enable whole-program dead static data elimination */
+{
+    IS_Set (&WholeProgram, 1);
+}
+
+
+
+static void OptGosStackOpt (const char* Opt attribute ((unused)),
+                            const char* Arg attribute ((unused)))
+/* GordonOS fork: enable reduced fastcall stack traffic */
+{
+    IS_Set (&GosStackOpt, 1);
+}
+
+
+
 int main (int argc, char* argv[])
 {
     /* Program long options */
@@ -1036,6 +899,8 @@ int main (int argc, char* argv[])
         { "--version",              0,      OptVersion              },
         { "--warnings-as-errors",   0,      OptWarningsAsErrors     },
         { "--writable-strings",     0,      OptWritableStrings      },
+        { "--gos-stack-opt",        0,      OptGosStackOpt          },
+        { "--whole-program",        0,      OptWholeProgram         },
     };
 
     unsigned I;

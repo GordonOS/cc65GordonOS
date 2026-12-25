@@ -45,6 +45,7 @@
 
 
 #include <string.h>
+#include <math.h>
 
 /* common */
 #include "fp.h"
@@ -69,6 +70,72 @@
 
 
 
+
+/*****************************************************************************/
+/*                    GordonOS target float representation                    */
+/*****************************************************************************/
+
+/* C floats in the GordonOS gos target use the EhBASIC 4-byte external
+** representation from fp.lib: [exponent, signed mantissa1, mantissa2,
+** mantissa3]; value = (0.5 + m1 / 256 + m2 / 65536 + m3 / 16777216) *
+** 2^(exponent - $80), sign in bit 7 of mantissa1. The host arithmetic above
+** stays double for parsing/folding; only the emitted constant bytes are
+** converted to the target format.
+*/
+static void FP_ToTarget (double Val, unsigned char* Buf)
+{
+    int Exp;
+    double M;
+    unsigned long M24;
+    unsigned char B1;
+    int Neg;
+
+    memset (Buf, 0, 4);
+    if (Val == 0.0 || Val != Val) {
+        return;
+    }
+    Neg = (Val < 0.0);
+    if (Neg) {
+        Val = -Val;
+    }
+    M = frexp (Val, &Exp);          /* 0.5 <= M < 1 */
+    if (!isfinite (Val) || Exp + 0x80 > 0xFF) {
+        Buf[0] = 0xFF;
+        return;
+    }
+    if (Exp + 0x80 <= 0) {
+        return;
+    }
+    M24 = (unsigned long) floor (M * 16777216.0 + 0.5);
+    if (M24 >= 0x1000000UL) {
+        M24 >>= 1;
+        ++Exp;
+        if (Exp + 0x80 > 0xFF) {
+            Buf[0] = 0xFF;
+            return;
+        }
+    }
+    B1 = (unsigned char) ((M24 >> 16) & 0x7F);
+    if (Neg) {
+        B1 |= 0x80;
+    }
+    Buf[0] = (unsigned char) (Exp + 0x80);
+    Buf[1] = B1;
+    Buf[2] = (unsigned char) ((M24 >> 8) & 0xFF);
+    Buf[3] = (unsigned char) (M24 & 0xFF);
+}
+
+unsigned long FP_TargetBits (double Val)
+/* GordonOS fork: pack the target 4-byte float bytes little-endian */
+{
+    unsigned char Buf[4];
+    FP_ToTarget (Val, Buf);
+    return (unsigned long) Buf[0]
+         | ((unsigned long) Buf[1] << 8)
+         | ((unsigned long) Buf[2] << 16)
+         | ((unsigned long) Buf[3] << 24);
+}
+
 size_t FP_F_Size (void)
 /* Return the size of the data type float */
 {
@@ -78,9 +145,11 @@ size_t FP_F_Size (void)
 
 
 unsigned char* FP_F_Data (Float Val)
-/* Return the raw data of a float in a malloc'ed buffer. Free after use. */
+/* Return the raw target data of a float in a malloc'ed buffer. Free after use. */
 {
-    return memcpy (xmalloc (F_SIZE), &Val.V, F_SIZE);
+    unsigned char* Buf = xmalloc (F_SIZE);
+    FP_ToTarget (Val.V, Buf);
+    return Buf;
 }
 
 
@@ -162,10 +231,11 @@ size_t FP_D_Size (void)
 
 
 unsigned char* FP_D_Data (Double Val)
-/* Return the raw data of a double in a malloc'ed buffer. Free after use. */
+/* Return the raw target data of a double in a malloc'ed buffer. Free after use. */
 {
-    float F = (float) Val.V;
-    return memcpy (xmalloc (F_SIZE), &F, F_SIZE);
+    unsigned char* Buf = xmalloc (D_SIZE);
+    FP_ToTarget (Val.V, Buf);
+    return Buf;
 }
 
 

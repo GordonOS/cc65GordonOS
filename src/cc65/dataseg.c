@@ -122,11 +122,28 @@ void DS_Output (const DataSeg* S)
     /* Output the segment directive */
     WriteOutput (".segment\t\"%s\"\n\n", S->SegName);
 
-    /* Output all entries */
+    /* Output all entries (GordonOS fork: NULL marks a deleted range) */
     for (I = 0; I < Count; ++I) {
-        WriteOutput ("%s\n", (const char*) CollConstAt (&S->Lines, I));
+        const char* Line = (const char*) CollConstAt (&S->Lines, I);
+        if (Line != 0) {
+            WriteOutput ("%s\n", Line);
+        }
     }
 
     /* Add an additional newline after the segment output */
     WriteOutput ("\n");
+}
+
+
+void DS_DeleteRange (DataSeg* S, unsigned Start, unsigned End)
+/* GordonOS fork: drop the lines in [Start, End) from a data segment */
+{
+    unsigned I;
+
+    if (End > CollCount (&S->Lines)) {
+        End = CollCount (&S->Lines);
+    }
+    for (I = Start; I < End; ++I) {
+        CollReplace (&S->Lines, 0, I);
+    }
 }

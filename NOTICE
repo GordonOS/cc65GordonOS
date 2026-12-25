@@ -46,11 +46,11 @@ Licensing and attribution
   1. The origin of this software is not misrepresented: this repository is a
      modified version of cc65, not the original cc65 software.
 
-  2. Altered source versions are plainly marked as such: this README.md carries
-     the GordonOS fork notice, this NOTICE records the fork point and intent,
-     and source files changed by GordonOS are marked as modified in their
-     headers (or in the modification list below). The fork's git history
-     identifies every change relative to the fork point.
+  2. Altered source versions are plainly marked as such: README.md carries the
+     GordonOS fork notice, this NOTICE records the fork point and intent,
+     modified source and build files carry a "GordonOS fork modification"
+     marker, and the fork's git history identifies every change relative to
+     the fork point.
 
   3. The zlib notice is not removed or altered from any source distribution;
      LICENSE is preserved verbatim.
@@ -58,8 +58,73 @@ Licensing and attribution
   No endorsement by the cc65 project or its authors is claimed or implied.
   Names and marks belong to their respective owners.
 
-GordonOS modifications at this notice's initial commit
-------------------------------------------------------
+GordonOS modifications
+----------------------
+
+  Stripped fork (strip-toolchain branch):
+
+  - Removed non-GordonOS target libraries, configs, headers and assembler
+    includes under libsrc/, cfg/, include/ and asminc/ (test-only targets
+    none, sim6502 and sim65c02 and the upstream test suite are retained for
+    compiler regression testing).
+  - Removed host tools chrcvt65, co65, da65, grc65, od65 and sp65, plus
+    samples/, targettest/, util/, target-specific documentation and upstream
+    CI/release files.
+  - Modified Makefile, src/Makefile and libsrc/Makefile for the stripped
+    single-target build and test-only libraries.
+  - Modified src/common/target.h and src/common/target.c: added the gos
+    target and pruned the target table to the retained targets.
+  - Modified src/cc65/main.c, src/ca65/main.c and src/cl65/main.c: added
+    __GOS__ target definitions and made gos the default cl65 target.
+  - Added cfg/gos.cfg: the GordonOS target config, parameterised with weak
+    linker symbols overridden through ld65 -D (CRT_ZP, ZEROPAGE, origin and
+    MAIN limit).
+  - Updated README.md to describe the stripped GordonOS fork and its build.
+  - Added .github/workflows/release.yml to build and publish prebuilt toolchain
+    archives for Linux, Windows and macOS from the pinned base commit.
+  - Added src/ld65/gos.c and src/ld65/gos.h and the BINFMT_GOS output format
+    (GOS config token in src/ld65/config.c and src/ld65/scanner.h, format
+    registration in src/common/target.h, src/common/target.c and
+    src/ld65/binfmt.c, and FILES format=gos in cfg/gos.cfg and
+    cfg/gos-ovl.cfg): one-link emission of the GordonOS header, body,
+    high-byte fixup table and sentinel. cfg/gos-ovl.cfg serves C overlays
+    (header ignored by the consumer, body and fixup table extracted).
+  - Added VERSION and made src/Makefile read the reported build id from it
+    unless BUILD_ID is passed explicitly.
+  - Added test/gos (ld65 GOS output format contract and negative tests, plus
+    check-lib.py for the owned gos.lib member check) and hooked it into
+    test/Makefile.
+  - Added libsrc/gos/ (crt0.s and ctype.s for the GordonOS target) and
+    modified libsrc/Makefile so lib/gos.lib is built from libsrc/gos plus
+    common/, runtime/ and zlib/ only.
+  - Removed test/dasm (it requires the stripped da65 tool) and updated
+    test/Makefile accordingly.
+  - Removed the cc65 target-driver modules libsrc/dbg, libsrc/em,
+    libsrc/joystick, libsrc/mouse, libsrc/serial, libsrc/tgi,
+    libsrc/common/tgi_colors.s and their headers/asminc files; libsrc/conio
+    is retained only for the test-only target libraries and is excluded from
+    gos.lib.
+  - Modified libsrc/runtime/sub.s (tossubax drops TOS with incsp2 instead of
+    addysp1) and libsrc/common/fgets.s (removed one unused BSS byte).
+  - Added the opt-in cc65 --whole-program mode: modified src/cc65/global.c,
+    src/cc65/global.h and src/cc65/main.c (option), src/cc65/compile.c
+    (track static data line ranges and drop unreferenced static BSS/DATA/RODATA
+    after parsing) and src/cc65/dataseg.c and src/cc65/dataseg.h (range
+    deletion); added test/gos/check-whole-program.py.
+  - Added the opt-in cc65 --gos-stack-opt pass: modified src/cc65/coptmisc.c
+    and src/cc65/coptmisc.h (OptGosStackReload), src/cc65/codeopt.c,
+    src/cc65/global.c, src/cc65/global.h and src/cc65/main.c (option); added
+    test/gos/check-stack-opt.py.
+  - Added native C float/double support backed by fp.lib's 4-byte external
+    EhBASIC format: modified src/common/fp.c and src/common/fp.h (target
+    encoding, FP_TargetBits), src/cc65/litpool.c and src/cc65/litpool.h
+    (AddLiteralBytes), src/cc65/expr.c, src/cc65/datatype.c,
+    src/cc65/typeconv.c, src/cc65/initdata.c, src/cc65/assignment.c and
+    src/cc65/codegen.c (literals, loads/stores, arithmetic, comparisons,
+    conversions, static initializers and diagnostics).
+  - Deleted or removed upstream files as listed in the git history.
+
+  Initial visible-fork notice commit:
 
   - README.md: added the GordonOS fork notice.
   - NOTICE: added this notice.

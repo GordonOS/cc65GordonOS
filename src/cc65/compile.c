@@ -50,6 +50,7 @@
 #include "codegen.h"
 #include "codeopt.h"
 #include "compile.h"
+#include "dataseg.h"
 #include "declare.h"
 #include "error.h"
 #include "expr.h"
@@ -63,6 +64,7 @@
 #include "output.h"
 #include "pragma.h"
 #include "preproc.h"
+#include "segments.h"
 #include "standard.h"
 #include "staticassert.h"
 #include "typecmp.h"
@@ -73,6 +75,20 @@
 /*****************************************************************************/
 /*                                   Code                                    */
 /*****************************************************************************/
+
+
+
+/* GordonOS fork: a static data definition's line range in its segment, so an
+** unreferenced static object can be dropped in --whole-program mode.
+*/
+typedef struct StaticDataRange StaticDataRange;
+struct StaticDataRange {
+    SymEntry*   Sym;
+    DataSeg*    Seg;
+    unsigned    Start;
+    unsigned    End;
+};
+static Collection StaticDataRanges = STATIC_COLLECTION_INITIALIZER;
 
 
 
@@ -261,14 +277,36 @@ static void Parse (void)
                         g_usedata ();
                     }
 
-                    /* Define a label */
-                    g_defgloblabel (Sym->Name);
+                    /* GordonOS fork: remember static data line range for
+                    ** whole-program dead data elimination.
+                    */
+                    {
+                        DataSeg* TrackSeg = 0;
+                        unsigned TrackStart = 0;
+                        if (IS_Get (&WholeProgram) &&
+                            (Decl.StorageClass & SC_STORAGEMASK) == SC_STATIC) {
+                            TrackSeg = GetDataSeg ();
+                            TrackStart = CollCount (&TrackSeg->Lines);
+                        }
 
-                    /* Skip the '=' */
-                    NextToken ();
+                        /* Define a label */
+                        g_defgloblabel (Sym->Name);
 
-                    /* Parse the initialization */
-                    ParseInit (Sym->Type);
+                        /* Skip the '=' */
+                        NextToken ();
+
+                        /* Parse the initialization */
+                        ParseInit (Sym->Type);
+
+                        if (TrackSeg != 0) {
+                            StaticDataRange* R = xmalloc (sizeof (StaticDataRange));
+                            R->Sym = Sym;
+                            R->Seg = TrackSeg;
+                            R->Start = TrackStart;
+                            R->End = CollCount (&TrackSeg->Lines);
+                            CollAppend (&StaticDataRanges, R);
+                        }
+                    }
 
                 } else {
 
@@ -546,16 +584,20 @@ void Compile (const char* FileName)
                 /* For non-ESU types, Size != 0 */
                 if (Size != 0 || (TagSym != 0 && SymIsDef (TagSym))) {
                     /* Set the segment name only when it changes */
-                    if (strcmp (GetSegName (SEG_BSS), Entry->V.BssName) != 0) {
-                        SetSegName (SEG_BSS, Entry->V.BssName);
-                        g_segname (SEG_BSS);
-                    }
-                    g_usebss ();
-                    g_defgloblabel (Entry->Name);
-                    g_res (Size);
+                    if (!(IS_Get (&WholeProgram) &&
+                          (Entry->Flags & SC_STORAGEMASK) == SC_STATIC &&
+                          !SymIsRef (Entry))) {
+                        if (strcmp (GetSegName (SEG_BSS), Entry->V.BssName) != 0) {
+                            SetSegName (SEG_BSS, Entry->V.BssName);
+                            g_segname (SEG_BSS);
+                        }
+                        g_usebss ();
+                        g_defgloblabel (Entry->Name);
+                        g_res (Size);
 
-                    /* Mark as defined; so that it will be exported, not imported */
-                    Entry->Flags |= SC_DEF;
+                        /* Mark as defined; so that it will be exported, not imported */
+                        Entry->Flags |= SC_DEF;
+                    }
                 } else if (!IsTypeArray (Entry->Type)) {
                     /* Tentative declared variable is still of incomplete type */
                     Error ("Definition of '%s' never has its type '%s' completed",
@@ -594,6 +636,20 @@ void FinishCompile (void)
 /* Emit literals, debug info, do cleanup and optimizations */
 {
     SymEntry* Entry;
+
+    /* GordonOS fork: whole-program dead static data elimination. Drop
+    ** initialized static objects that no emitted code references.
+    */
+    if (IS_Get (&WholeProgram)) {
+        unsigned I;
+        for (I = 0; I < CollCount (&StaticDataRanges); ++I) {
+            StaticDataRange* R = CollAtUnchecked (&StaticDataRanges, I);
+            if ((R->Sym->Flags & SC_STORAGEMASK) == SC_STATIC &&
+                !SymIsRef (R->Sym)) {
+                DS_DeleteRange (R->Seg, R->Start, R->End);
+            }
+        }
+    }
 
     /* Walk over all global symbols and do clean-up and optimizations for
     ** functions.

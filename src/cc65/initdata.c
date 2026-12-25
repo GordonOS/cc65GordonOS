@@ -188,8 +188,14 @@ static void DefineData (ExprDesc* Expr)
             break;
 
         case E_LOC_LITERAL:
-            /* Literal in the literal pool */
-            g_defdata (CF_LITERAL, Expr->Name, Expr->IVal);
+            /* Literal in the literal pool. GordonOS fork: a float literal is
+            ** a value in target format, emit its raw bytes.
+            */
+            if (IsClassFloat (Expr->Type) && Expr->V.LVal != 0) {
+                g_defbytes (GetLiteralStr (Expr->V.LVal), GetLiteralSize (Expr->V.LVal));
+            } else {
+                g_defdata (CF_LITERAL, Expr->Name, Expr->IVal);
+            }
             break;
 
         case E_LOC_REGISTER:

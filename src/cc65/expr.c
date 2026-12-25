@@ -520,6 +520,17 @@ static void DoInc (ExprDesc* Expr, unsigned KeepResult)
         /* Restore the original value */
         g_restore (Flags);
 
+    } else if (IsClassFloat (Expr->Type)) {
+
+        /* GordonOS fork: float ++ via load/inc/store (no in-place helpers) */
+        if (ED_IsLocPrimaryOrExpr (Expr)) {
+            g_inc (Flags, Val);
+        } else {
+            LoadExpr (CF_NONE, Expr);
+            g_inc (Flags, Val);
+            Store (Expr, 0);
+        }
+
     } else {
 
         /* Check the location of the data */
@@ -606,6 +617,17 @@ static void DoDec (ExprDesc* Expr, unsigned KeepResult)
 
         /* Restore the original value */
         g_restore (Flags);
+
+    } else if (IsClassFloat (Expr->Type)) {
+
+        /* GordonOS fork: float -- via load/dec/store (no in-place helpers) */
+        if (ED_IsLocPrimaryOrExpr (Expr)) {
+            g_dec (Flags, Val);
+        } else {
+            LoadExpr (CF_NONE, Expr);
+            g_dec (Flags, Val);
+            Store (Expr, 0);
+        }
 
     } else {
 
@@ -1370,10 +1392,20 @@ static void Primary (ExprDesc* E)
             break;
 
         case TOK_FCONST:
-            /* Floating point constant */
-            E->V.FVal = CurTok.FVal;
-            E->Flags  = E_LOC_NONE | E_RTYPE_RVAL;
-            E->Type   = CurTok.Type;
+            /* Floating point constant. GordonOS fork: store the target-format
+            ** 4-byte value in the read-only literal pool instead of treating it
+            ** as an integer constant in E_LOC_NONE.
+            */
+            {
+                unsigned char* Bytes = FP_D_Data (CurTok.FVal);
+                Literal* L = AddLiteralBytes (Bytes, (unsigned) SIZEOF_FLOAT);
+                xfree (Bytes);
+                E->V.LVal = UseLiteral (L);
+                E->IVal   = 0;
+                E->Name   = GetLiteralLabel (L);
+                E->Flags  = E_LOC_LITERAL | E_RTYPE_RVAL;
+                E->Type   = CurTok.Type;
+            }
             NextToken ();
             break;
 
@@ -1922,6 +1954,26 @@ static void UnaryOp (ExprDesc* Expr)
     /* Get the expression */
     hie10 (Expr);
 
+    /* GordonOS fork: fold unary +/- on a float literal at compile time */
+    if (ED_IsLocLiteral (Expr) && IsClassFloat (Expr->Type) && Expr->V.LVal != 0) {
+        if (Tok == TOK_COMP) {
+            Error ("Unary ~ operator not valid for floating point");
+        } else if (Tok == TOK_MINUS) {
+            unsigned char Bytes[4];
+            const char* Src = GetLiteralStr (Expr->V.LVal);
+            Literal* L;
+            memcpy (Bytes, Src, 4);
+            if (Bytes[0] != 0) {
+                Bytes[1] ^= 0x80;
+            }
+            ReleaseLiteral (Expr->V.LVal);
+            L = AddLiteralBytes (Bytes, 4);
+            Expr->V.LVal = UseLiteral (L);
+            Expr->Name   = GetLiteralLabel (L);
+        }
+        return;
+    }
+
     /* Check for a constant numeric expression */
     if (ED_IsConstAbs (Expr)) {
 
@@ -1956,8 +2008,8 @@ static void UnaryOp (ExprDesc* Expr)
     } else {
         unsigned Flags;
 
-        /* If not constant, we can only handle integer types */
-        if (!IsClassInt (Expr->Type)) {
+        /* If not constant, we can handle integer and float types */
+        if (!IsClassInt (Expr->Type) && !IsClassFloat (Expr->Type)) {
             Error ("Non-constant argument must have integer type");
             ED_MakeConstAbsInt (Expr, 1);
         }
@@ -1965,9 +2017,11 @@ static void UnaryOp (ExprDesc* Expr)
         /* Value is not constant */
         LoadExpr (CF_NONE, Expr);
 
-        /* Adjust the type of the expression */
-        Expr->Type = IntPromotion (Expr->Type);
-        TypeConversion (Expr, Expr->Type);
+        if (!IsClassFloat (Expr->Type)) {
+            /* Adjust the type of the expression */
+            Expr->Type = IntPromotion (Expr->Type);
+            TypeConversion (Expr, Expr->Type);
+        }
 
         /* Get code generation flags */
         Flags = CG_TypeOf (Expr->Type);
@@ -1976,7 +2030,13 @@ static void UnaryOp (ExprDesc* Expr)
         switch (Tok) {
             case TOK_MINUS: g_neg (Flags);  break;
             case TOK_PLUS:                  break;
-            case TOK_COMP:  g_com (Flags);  break;
+            case TOK_COMP:
+                if (IsClassFloat (Expr->Type)) {
+                    Error ("Unary ~ operator not valid for floating point");
+                } else {
+                    g_com (Flags);
+                }
+                break;
             default:        Internal ("Unexpected token: %d", Tok);
         }
 
@@ -2162,8 +2222,8 @@ static void hie_internal (const GenDesc* Ops,   /* List of generators */
         /* Tell the caller that we handled it's ops */
         *UsedGen = 1;
 
-        /* All operators that call this function expect an int on the lhs */
-        if (!IsClassInt (Expr->Type)) {
+        /* All operators that call this function expect an int/float on the lhs */
+        if (!IsClassInt (Expr->Type) && !IsClassFloat (Expr->Type)) {
             Error ("Integer expression expected");
             /* To avoid further errors, make Expr a valid int expression */
             ED_MakeConstAbsInt (Expr, 1);
@@ -2204,8 +2264,14 @@ static void hie_internal (const GenDesc* Ops,   /* List of generators */
         }
 
         /* Check the type of the rhs */
-        if (!IsClassInt (Expr2.Type)) {
+        if (!IsClassInt (Expr2.Type) && !IsClassFloat (Expr2.Type)) {
             Error ("Integer expression expected");
+        }
+
+        /* GordonOS fork: reject integer-only operators on float operands */
+        if ((IsClassFloat (Expr->Type) || IsClassFloat (Expr2.Type)) &&
+            (Tok == TOK_MOD || Tok == TOK_AND || Tok == TOK_XOR || Tok == TOK_OR)) {
+            Error ("Operator is not valid for floating point");
         }
 
         /* Check for const operands */
@@ -2855,7 +2921,7 @@ static void parseadd (ExprDesc* Expr, int DoArrayRef)
                 lscale = CheckedPSizeOf (rhst);
                 /* Operate on pointers, result type is a pointer */
                 flags = CF_PTR;
-            } else if (!DoArrayRef && IsClassInt (lhst) && IsClassInt (rhst)) {
+            } else if (!DoArrayRef && (IsClassInt (lhst) || IsClassFloat (lhst)) && (IsClassInt (rhst) || IsClassFloat (rhst))) {
                 /* Integer addition */
                 flags = CF_INT;
             } else {
@@ -2869,14 +2935,14 @@ static void parseadd (ExprDesc* Expr, int DoArrayRef)
                 /* Do constant calculation if we can */
                 if (ED_IsAbs (&Expr2) &&
                     (ED_IsAbs (Expr) || lscale == 1)) {
-                    if (IsClassInt (lhst) && IsClassInt (rhst)) {
+                    if ((IsClassInt (lhst) || IsClassFloat (lhst)) && (IsClassInt (rhst) || IsClassFloat (rhst))) {
                         Expr->Type = ArithmeticConvert (Expr->Type, Expr2.Type);
                     }
                     Expr->IVal = Expr->IVal * lscale + Expr2.IVal * rscale;
                     AddDone = 1;
                 } else if (ED_IsAbs (Expr) &&
                     (ED_IsAbs (&Expr2) || rscale == 1)) {
-                    if (IsClassInt (lhst) && IsClassInt (rhst)) {
+                    if ((IsClassInt (lhst) || IsClassFloat (lhst)) && (IsClassInt (rhst) || IsClassFloat (rhst))) {
                         Expr2.Type = ArithmeticConvert (Expr2.Type, Expr->Type);
                     }
                     Expr2.IVal = Expr->IVal * lscale + Expr2.IVal * rscale;
@@ -2982,7 +3048,7 @@ static void parseadd (ExprDesc* Expr, int DoArrayRef)
                 /* Operate on pointers, result type is a pointer */
                 flags |= CF_PTR;
                 Expr->Type = Expr2.Type;
-            } else if (!DoArrayRef && IsClassInt (lhst) && IsClassInt (rhst)) {
+            } else if (!DoArrayRef && (IsClassInt (lhst) || IsClassFloat (lhst)) && (IsClassInt (rhst) || IsClassFloat (rhst))) {
                 /* Integer addition */
                 flags |= typeadjust (Expr, &Expr2, 1);
             } else {
@@ -3076,7 +3142,7 @@ static void parseadd (ExprDesc* Expr, int DoArrayRef)
                 /* Operate on pointers, result type is a pointer */
                 flags = CF_PTR;
                 Expr->Type = Expr2.Type;
-            } else if (!DoArrayRef && IsClassInt (lhst) && IsClassInt (rhst)) {
+            } else if (!DoArrayRef && (IsClassInt (lhst) || IsClassFloat (lhst)) && (IsClassInt (rhst) || IsClassFloat (rhst))) {
                 /* Integer addition */
                 flags = typeadjust (Expr, &Expr2, 1);
             } else {
@@ -3123,7 +3189,7 @@ static void parseadd (ExprDesc* Expr, int DoArrayRef)
                 /* Operate on pointers, result type is a pointer */
                 flags = CF_PTR;
                 Expr->Type = Expr2.Type;
-            } else if (!DoArrayRef && IsClassInt (lhst) && IsClassInt (rhst)) {
+            } else if (!DoArrayRef && (IsClassInt (lhst) || IsClassFloat (lhst)) && (IsClassInt (rhst) || IsClassFloat (rhst))) {
                 /* Integer addition */
                 /* Load rhs into the primary */
                 LoadExpr (CF_NONE, &Expr2);
@@ -3344,7 +3410,7 @@ static void parsesub (ExprDesc* Expr)
             /* Both sides are constant. Check for pointer arithmetic */
             if (IsClassPtr (lhst) && IsClassInt (rhst)) {
                 /* Pointer subtraction. We've got the scale factor and flags above */
-            } else if (IsClassInt (lhst) && IsClassInt (rhst)) {
+            } else if ((IsClassInt (lhst) || IsClassFloat (lhst)) && (IsClassInt (rhst) || IsClassFloat (rhst))) {
                 /* Integer subtraction. We'll adjust the types later */
             } else {
                 /* OOPS */
@@ -3406,7 +3472,7 @@ static void parsesub (ExprDesc* Expr)
             /* Left hand side is not constant, right hand side is */
             if (IsClassPtr (lhst) && IsClassInt (rhst)) {
                 /* Pointer subtraction. We've got the scale factor and flags above */
-            } else if (IsClassInt (lhst) && IsClassInt (rhst)) {
+            } else if ((IsClassInt (lhst) || IsClassFloat (lhst)) && (IsClassInt (rhst) || IsClassFloat (rhst))) {
                 /* Integer subtraction. We'll adjust the types later */
             } else {
                 /* OOPS */
@@ -3451,7 +3517,7 @@ static void parsesub (ExprDesc* Expr)
         if (IsClassPtr (lhst) && IsClassInt (rhst)) {
             /* Left is pointer, right is int, must scale rhs */
             g_scale (CF_INT, rscale);
-        } else if (IsClassInt (lhst) && IsClassInt (rhst)) {
+        } else if ((IsClassInt (lhst) || IsClassFloat (lhst)) && (IsClassInt (rhst) || IsClassFloat (rhst))) {
             /* Adjust operand types */
             flags = typeadjust (Expr, &Expr2, 0);
         } else {
@@ -4059,7 +4125,8 @@ static void hieQuest (ExprDesc* Expr)
         **     pointer type.
         **   - all other cases are flagged by an error.
         */
-        if (IsClassInt (Expr2.Type) && IsClassInt (Expr3.Type)) {
+        if ((IsClassInt (Expr2.Type) || IsClassFloat (Expr2.Type)) &&
+            (IsClassInt (Expr3.Type) || IsClassFloat (Expr3.Type))) {
 
             CodeMark    CvtCodeStart;
             CodeMark    CvtCodeEnd;
@@ -4338,7 +4405,9 @@ ExprDesc NoCodeConstExpr (void (*Func) (ExprDesc*))
 
     Expr.Flags |= E_EVAL_C_CONST;
     MarkedExprWithCheck (Func, &Expr);
-    if (!ED_IsConst (&Expr) || !ED_CodeRangeIsEmpty (&Expr)) {
+    if (!(ED_IsConst (&Expr) ||
+          (ED_IsLocLiteral (&Expr) && IsClassFloat (Expr.Type) && Expr.V.LVal != 0)) ||
+        !ED_CodeRangeIsEmpty (&Expr)) {
         Error ("Constant expression expected");
         /* To avoid any compiler errors, make the expression a valid const */
         Expr.Flags &= E_MASK_RTYPE | E_MASK_KEEP_MAKE;

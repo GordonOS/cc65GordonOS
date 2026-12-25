@@ -42,7 +42,9 @@
 #include "declare.h"
 #include "error.h"
 #include "expr.h"
+#include "fp.h"
 #include "funcdesc.h"
+#include "litpool.h"
 #include "loadexpr.h"
 #include "typecmp.h"
 #include "typeconv.h"
@@ -106,7 +108,8 @@ static void DoConversion (ExprDesc* Expr, const Type* NewType, int Explicit)
         ** If both sizes are equal, do also leave the value alone.
         ** If the new size is larger, we must convert the value.
         */
-        if (NewBits > OldBits) {
+        if (NewBits > OldBits ||
+            (IsClassFloat (OldType) != IsClassFloat (NewType))) {
             /* Load the value into the primary */
             LoadExpr (CF_NONE, Expr);
 
@@ -133,6 +136,32 @@ static void DoConversion (ExprDesc* Expr, const Type* NewType, int Explicit)
             }
             Expr->IVal = IVal;
         }
+
+        /* GordonOS fork: an integer constant converted to float becomes a
+        ** target-format float literal in RODATA.
+        */
+        if (IsClassInt (OldType) && IsClassFloat (NewType)) {
+            double D;
+            unsigned long Bits;
+            unsigned char Bytes[4];
+            Literal* L;
+            if (IsSignSigned (OldType)) {
+                D = (double)(long)Expr->IVal;
+            } else {
+                D = (double)(unsigned long)Expr->IVal;
+            }
+            Bits = FP_TargetBits (D);
+            Bytes[0] = (unsigned char)(Bits & 0xFF);
+            Bytes[1] = (unsigned char)((Bits >> 8) & 0xFF);
+            Bytes[2] = (unsigned char)((Bits >> 16) & 0xFF);
+            Bytes[3] = (unsigned char)((Bits >> 24) & 0xFF);
+            L = AddLiteralBytes (Bytes, sizeof (Bytes));
+            Expr->V.LVal = UseLiteral (L);
+            Expr->IVal = 0;
+            Expr->Name = GetLiteralLabel (L);
+            Expr->Flags &= ~(E_MASK_LOC | E_ADDRESS_OF);
+            Expr->Flags |= E_LOC_LITERAL | E_RTYPE_RVAL;
+        } else {
 
         /* Check if the new datatype will have a smaller range. If it
         ** has a larger range, things are OK, since the value is
@@ -164,6 +193,7 @@ static void DoConversion (ExprDesc* Expr, const Type* NewType, int Explicit)
         } else if (IsClassInt (NewType)) {
             Expr->Flags &= ~(E_MASK_LOC | E_ADDRESS_OF);
             Expr->Flags |= E_LOC_NONE;
+        }
         }
 
     } else {
