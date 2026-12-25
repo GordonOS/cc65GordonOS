@@ -162,9 +162,8 @@ wins in `csprm` (-50 B), `csprdm1` (-36 B), `hello` (-33 B), `csprdm2`
 (-20 B) and `cspr`/`setpath` (-11 B each), and cuts cycles in `hello`
 (-824) and `csprdm1` (-2,525). The synthetic benchmarks also drop
 (`bench_ctrl` -9.4k, `bench_int` -16.4k, `bench_mem` -23.4k cycles). The
-strategy and remaining candidates are recorded in the GordonOS repository's
-`docs/plans/cc65-fork-plan.md` (Step 15) and the user-facing guide in
-`docs/cc65-optimizations.md`.
+user-facing option and pass guide is `docs/cc65-optimizations.md` in the
+GordonOS repository.
 
 Native C float and double (GordonOS fork)
 -----------------------------------------
