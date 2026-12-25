@@ -492,3 +492,17 @@ Literal* AddLiteralStr (const StrBuf* S)
     /* Return the new literal */
     return L;
 }
+
+
+Literal* AddLiteralBytes (const unsigned char* Data, unsigned Size)
+/* GordonOS fork: add raw bytes to the read-only literal pool */
+{
+    StrBuf SB;
+    Literal* L;
+
+    SB_Init (&SB);
+    SB_CopyBuf (&SB, (const char*) Data, Size);
+    L = AddLiteralStr (&SB);
+    SB_Done (&SB);
+    return L;
+}

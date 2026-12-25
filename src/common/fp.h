@@ -86,6 +86,9 @@ size_t FP_F_Size (void);
 unsigned char* FP_F_Data (Float Val);
 /* Return the raw data of a float in a malloc'ed buffer. Free after use. */
 
+unsigned long FP_TargetBits (double Val);
+/* GordonOS fork: packed 4-byte EhBASIC external representation (byte0 in bits 0-7). */
+
 Float FP_F_Make (float Val);
 /* Make a floating point variable from a float value */
 

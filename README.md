@@ -109,6 +109,33 @@ reduced-frame codegen pass, not a full stackless calling convention; no
 register-bank or fixed `CRT_ZP` layout change is made. On the GordonOS C
 corpus it shrinks 12 tasks by 78 B total and cuts `csprdm1` cycles by ~7.2k.
 
+Native C float and double (GordonOS fork)
+-----------------------------------------
+
+The fork implements native C `float` and `double` (both 4-byte EhBASIC external
+values from `fp.lib`: about 24-bit mantissa / 7 decimal digits) through
+compiler runtime helpers instead of the old pointer-based wrapper API. Supported:
+literals (including negative and static/global initializers), arrays, structs,
+pointers, `+ - * /`, comparisons, unary `+`/`-`/`!`, mixed int/float arithmetic,
+casts to/from `int`/`unsigned int` (truncating toward zero), compound assignment
+(`+= -= *= /=`), `++`/`--`, `?:`, `&&`/`||`, function arguments and returns.
+`double` aliases `float`. `long` conversions and bitwise/modulo/shift operators
+on float are rejected with diagnostics. `fp.lib` errors and NaN/Inf are not
+represented.
+
+Modified for this step: `src/common/fp.c` and `src/common/fp.h` (target-format
+4-byte encoding, `FP_TargetBits`), `src/cc65/litpool.c`/`litpool.h`
+(`AddLiteralBytes` for float literals), `src/cc65/expr.c` (float literals,
+unary folding, mixed arithmetic/comparisons/ternary, float increment/decrement),
+`src/cc65/datatype.c` (`ArithmeticConvert` float rules), `src/cc65/typeconv.c`
+(constant int-to-float literal conversion and float/int load conversions),
+`src/cc65/initdata.c` (raw 4-byte float static initializers),
+`src/cc65/assignment.c` (float compound assignment), and `src/cc65/codegen.c`
+(float loads/stores, stack/register handling, arithmetic/comparison helper
+calls, int/float casts, diagnostics). The task-local runtime helpers live in the
+GordonOS repository (`src/clib/fphelpers.s`, `mathhelpers.s`, `math.c`,
+`fp_ftoa.c`); `%f` formatting is a task-local gated option there.
+
 Whole-program mode (GordonOS fork)
 ----------------------------------
 

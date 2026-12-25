@@ -57,6 +57,7 @@
 #include "codeseg.h"
 #include "dataseg.h"
 #include "error.h"
+#include "fp.h"
 #include "global.h"
 #include "segments.h"
 #include "stackptr.h"
@@ -87,7 +88,8 @@ static void typeerror (unsigned type)
 {
     /* Special handling for floats here: */
     if ((type & CF_TYPEMASK) == CF_FLOAT) {
-        Fatal ("Floating point type is currently unsupported");
+        Error ("Floating point type is not supported for this operation");
+        AddCodeLine ("\t; unsupported floating point operation");
     } else {
         Internal ("Invalid type in CF flags: %04X, type = %u", type, type & CF_TYPEMASK);
     }
@@ -735,6 +737,7 @@ void g_getimmed (unsigned Flags, uintptr_t Val, long Offs)
                 AddCodeLine ("lda #$%02X", (unsigned char) Val);
                 break;
 
+            case CF_FLOAT:
             case CF_LONG:
                 /* Split the value into 4 bytes */
                 B1 = (unsigned char) (Val >>  0);
@@ -807,6 +810,7 @@ void g_getstatic (unsigned flags, uintptr_t label, long offs)
             }
             break;
 
+        case CF_FLOAT:
         case CF_LONG:
             if (flags & CF_TEST) {
                 AddCodeLine ("lda %s+3", lbuf);
@@ -867,6 +871,7 @@ void g_getlocal (unsigned Flags, int Offs)
             }
             break;
 
+        case CF_FLOAT:
         case CF_LONG:
             CheckLocalOffs (Offs + 3);
             AddCodeLine ("ldy #$%02X", (unsigned char) (Offs+3));
@@ -921,6 +926,7 @@ void g_getind (unsigned Flags, unsigned Offs)
             }
             break;
 
+        case CF_FLOAT:
         case CF_LONG:
             AddCodeLine ("ldy #$%02X", Offs+3);
             AddCodeLine ("jsr ldeaxidx");
@@ -1070,6 +1076,7 @@ void g_putstatic (unsigned flags, uintptr_t label, long offs)
             AddCodeLine ("stx %s+1", lbuf);
             break;
 
+        case CF_FLOAT:
         case CF_LONG:
             AddCodeLine ("sta %s", lbuf);
             AddCodeLine ("stx %s+1", lbuf);
@@ -1133,6 +1140,7 @@ void g_putlocal (unsigned Flags, int Offs, long Val)
             }
             break;
 
+        case CF_FLOAT:
         case CF_LONG:
             if (Flags & CF_CONST) {
                 g_getimmed (Flags, Val, 0);
@@ -1211,6 +1219,7 @@ void g_putind (unsigned Flags, unsigned Offs)
             AddCodeLine ("jsr staxspidx");
             break;
 
+        case CF_FLOAT:
         case CF_LONG:
             AddCodeLine ("jsr steaxspidx");
             break;
@@ -1426,6 +1435,36 @@ static unsigned g_intpromotion (unsigned flags)
 
 
 
+/* GordonOS fork: native float conversion helpers */
+static void g_regfloat (unsigned from)
+/* Convert integer/char primary value to float in EAX */
+{
+    switch (from & CF_TYPEMASK) {
+        case CF_CHAR:
+        case CF_INT:
+            g_regint (from);
+            AddCodeLine ("jsr %s", (from & CF_UNSIGNED) ? "gosf_u16" : "gosf_s16");
+            break;
+        default:
+            typeerror (from);
+    }
+}
+
+static void g_tosfloat (unsigned from)
+/* Convert TOS integer/char to a 4-byte float TOS (grows stack by 2) */
+{
+    switch (from & CF_TYPEMASK) {
+        case CF_CHAR:
+        case CF_INT:
+            AddCodeLine ("jsr %s", (from & CF_UNSIGNED) ? "tosf_u16_left" : "tosf_s16_left");
+            push (CF_FLOAT);
+            pop (CF_INT);
+            break;
+        default:
+            typeerror (from);
+    }
+}
+
 unsigned g_typeadjust (unsigned lhs, unsigned rhs)
 /* Adjust the integer operands before doing a binary operation. lhs is a flags
 ** value, that corresponds to the value on TOS, rhs corresponds to the value
@@ -1435,6 +1474,21 @@ unsigned g_typeadjust (unsigned lhs, unsigned rhs)
     /* Get the type spec from the flags */
     unsigned ltype = lhs & CF_TYPEMASK;
     unsigned rtype = rhs & CF_TYPEMASK;
+
+    /* GordonOS fork: float/double binary operations result in CF_FLOAT. */
+    if (ltype == CF_FLOAT || rtype == CF_FLOAT) {
+        if (ltype != CF_FLOAT && (lhs & CF_CONST) == 0) {
+            if (lhs & CF_PRIMARY) {
+                g_regfloat (lhs);
+            } else {
+                g_tosfloat (lhs);
+            }
+        }
+        if (rtype != CF_FLOAT && (rhs & CF_CONST) == 0) {
+            g_regfloat (rhs);
+        }
+        return ((lhs & CF_CONST) & (rhs & CF_CONST)) | CF_FLOAT;
+    }
 
     /* Check if a conversion is needed */
     if (ltype == CF_LONG && rtype != CF_LONG && (rhs & CF_CONST) == 0) {
@@ -1534,17 +1588,38 @@ unsigned g_typecast (unsigned to, unsigned from)
     if ((from & CF_CONST) == 0) {
         switch (to & CF_TYPEMASK) {
 
+            case CF_FLOAT:
+                if ((from & CF_TYPEMASK) == CF_LONG) {
+                    Error ("Conversion from 'long' to floating point is not supported");
+                    AddCodeLine ("jsr %s", (from & CF_UNSIGNED) ? "gosf_u16" : "gosf_s16");
+                } else if ((from & CF_TYPEMASK) != CF_FLOAT) {
+                    g_regfloat (from);
+                }
+                break;
+
             case CF_LONG:
+                if ((from & CF_TYPEMASK) == CF_FLOAT) {
+                    Error ("Conversion from floating point to 'long' is not supported");
+                    AddCodeLine ("jsr %s", (to & CF_UNSIGNED) ? "gosf_to_u16" : "gosf_to_s16");
+                    AddCodeLine ("jsr axlong");
+                }
                 /* We must promote the primary register to long in EAX */
                 g_reglong (from);
                 break;
 
             case CF_INT:
-                /* We must promote the primary register to int in AX */
-                g_regint (from);
+                if ((from & CF_TYPEMASK) == CF_FLOAT) {
+                    AddCodeLine ("jsr %s", (to & CF_UNSIGNED) ? "gosf_to_u16" : "gosf_to_s16");
+                } else {
+                    /* We must promote the primary register to int in AX */
+                    g_regint (from);
+                }
                 break;
 
             case CF_CHAR:
+                if ((from & CF_TYPEMASK) == CF_FLOAT) {
+                    AddCodeLine ("jsr %s", (to & CF_UNSIGNED) ? "gosf_to_u16" : "gosf_to_s16");
+                }
                 /* We must truncate the primary register to char and then
                 ** sign-extend it to signed int in AX.
                 */
@@ -2287,6 +2362,7 @@ void g_save (unsigned flags)
             AddCodeLine ("stx regsave+1");
             break;
 
+        case CF_FLOAT:
         case CF_LONG:
             AddCodeLine ("jsr saveeax");
             break;
@@ -2316,6 +2392,7 @@ void g_restore (unsigned flags)
             AddCodeLine ("ldx regsave+1");
             break;
 
+        case CF_FLOAT:
         case CF_LONG:
             AddCodeLine ("jsr resteax");
             break;
@@ -2411,6 +2488,7 @@ void g_test (unsigned flags)
             AddCodeLine ("ora tmp1");
             break;
 
+        case CF_FLOAT:
         case CF_LONG:
             if (flags & CF_UNSIGNED) {
                 AddCodeLine ("jsr utsteax");
@@ -2468,6 +2546,7 @@ void g_push (unsigned flags, unsigned long val)
                 AddCodeLine ("jsr pushax");
                 break;
 
+            case CF_FLOAT:
             case CF_LONG:
                 AddCodeLine ("jsr pusheax");
                 break;
@@ -2497,6 +2576,7 @@ void g_swap (unsigned flags)
             AddCodeLine ("jsr swapstk");
             break;
 
+        case CF_FLOAT:
         case CF_LONG:
             AddCodeLine ("jsr swapestk");
             break;
@@ -2681,6 +2761,18 @@ void g_stackcheck (void)
 void g_add (unsigned flags, unsigned long val)
 /* Primary = TOS + Primary */
 {
+    if ((flags & CF_TYPEMASK) == CF_FLOAT) {
+        if (flags & CF_CONST) {
+            unsigned long bits = FP_TargetBits ((double) (long) val);
+            flags &= ~CF_FORCECHAR;
+            g_push (flags & ~CF_CONST, 0);
+            g_getimmed (flags | CF_CONST, bits, 0);
+        }
+        AddCodeLine ("jsr tosfadd");
+        pop (flags);
+        return;
+    }
+
     static const char* const ops[4] = {
         "tosaddax", "tosaddax", "tosaddeax", "tosaddeax"
     };
@@ -2697,6 +2789,18 @@ void g_add (unsigned flags, unsigned long val)
 void g_sub (unsigned flags, unsigned long val)
 /* Primary = TOS - Primary */
 {
+    if ((flags & CF_TYPEMASK) == CF_FLOAT) {
+        if (flags & CF_CONST) {
+            unsigned long bits = FP_TargetBits ((double) (long) val);
+            flags &= ~CF_FORCECHAR;
+            g_push (flags & ~CF_CONST, 0);
+            g_getimmed (flags | CF_CONST, bits, 0);
+        }
+        AddCodeLine ("jsr tosfsub");
+        pop (flags);
+        return;
+    }
+
     static const char* const ops[4] = {
         "tossubax", "tossubax", "tossubeax", "tossubeax"
     };
@@ -2724,6 +2828,18 @@ void g_rsub (unsigned flags, unsigned long val)
 void g_mul (unsigned flags, unsigned long val)
 /* Primary = TOS * Primary */
 {
+    if ((flags & CF_TYPEMASK) == CF_FLOAT) {
+        if (flags & CF_CONST) {
+            unsigned long bits = FP_TargetBits ((double) (long) val);
+            flags &= ~CF_FORCECHAR;
+            g_push (flags & ~CF_CONST, 0);
+            g_getimmed (flags | CF_CONST, bits, 0);
+        }
+        AddCodeLine ("jsr tosfmul");
+        pop (flags);
+        return;
+    }
+
     static const char* const ops[4] = {
         "tosmulax", "tosumulax", "tosmuleax", "tosumuleax"
     };
@@ -2856,6 +2972,18 @@ void g_mul (unsigned flags, unsigned long val)
 void g_div (unsigned flags, unsigned long val)
 /* Primary = TOS / Primary */
 {
+    if ((flags & CF_TYPEMASK) == CF_FLOAT) {
+        if (flags & CF_CONST) {
+            unsigned long bits = FP_TargetBits ((double) (long) val);
+            flags &= ~CF_FORCECHAR;
+            g_push (flags & ~CF_CONST, 0);
+            g_getimmed (flags | CF_CONST, bits, 0);
+        }
+        AddCodeLine ("jsr tosfdiv");
+        pop (flags);
+        return;
+    }
+
     static const char* const ops[4] = {
         "tosdivax", "tosudivax", "tosdiveax", "tosudiveax"
     };
@@ -3543,6 +3671,10 @@ void g_neg (unsigned Flags)
             AddCodeLine ("jsr negax");
             break;
 
+        case CF_FLOAT:
+            AddCodeLine ("jsr tosfneg");
+            break;
+
         case CF_LONG:
             AddCodeLine ("jsr negeax");
             break;
@@ -3567,6 +3699,7 @@ void g_bneg (unsigned flags)
             AddCodeLine ("jsr bnegax");
             break;
 
+        case CF_FLOAT:
         case CF_LONG:
             AddCodeLine ("jsr bnegeax");
             break;
@@ -3610,6 +3743,16 @@ void g_inc (unsigned flags, unsigned long val)
 {
     /* Don't inc by zero */
     if (val == 0) {
+        return;
+    }
+
+    /* GordonOS fork: float add/sub of an integer constant */
+    if ((flags & CF_TYPEMASK) == CF_FLOAT) {
+        unsigned long bits = FP_TargetBits ((double) (long) val);
+        g_push (CF_FLOAT, 0);
+        g_getimmed (CF_FLOAT | CF_CONST, bits, 0);
+        AddCodeLine ("jsr tosfadd");
+        pop (CF_FLOAT);
         return;
     }
 
@@ -3712,6 +3855,16 @@ void g_dec (unsigned flags, unsigned long val)
         return;
     }
 
+    /* GordonOS fork: float add/sub of an integer constant */
+    if ((flags & CF_TYPEMASK) == CF_FLOAT) {
+        unsigned long bits = FP_TargetBits ((double) (long) val);
+        g_push (CF_FLOAT, 0);
+        g_getimmed (CF_FLOAT | CF_CONST, bits, 0);
+        AddCodeLine ("jsr tosfsub");
+        pop (CF_FLOAT);
+        return;
+    }
+
     /* Generate code for the supported types */
     flags &= ~CF_CONST;
     switch (flags & CF_TYPEMASK) {
@@ -3807,6 +3960,17 @@ void g_dec (unsigned flags, unsigned long val)
 void g_eq (unsigned flags, unsigned long val)
 /* Test for equal */
 {
+    if ((flags & CF_TYPEMASK) == CF_FLOAT) {
+        if (flags & CF_CONST) {
+            unsigned long bits = FP_TargetBits ((double) (long) val);
+            g_push (flags & ~CF_CONST, 0);
+            g_getimmed (flags | CF_CONST, bits, 0);
+        }
+        AddCodeLine ("jsr tosfeq");
+        pop (flags);
+        return;
+    }
+
     static const char* const ops[4] = {
         "toseqax", "toseqax", "toseqeax", "toseqeax"
     };
@@ -3861,6 +4025,17 @@ void g_eq (unsigned flags, unsigned long val)
 void g_ne (unsigned flags, unsigned long val)
 /* Test for not equal */
 {
+    if ((flags & CF_TYPEMASK) == CF_FLOAT) {
+        if (flags & CF_CONST) {
+            unsigned long bits = FP_TargetBits ((double) (long) val);
+            g_push (flags & ~CF_CONST, 0);
+            g_getimmed (flags | CF_CONST, bits, 0);
+        }
+        AddCodeLine ("jsr tosfne");
+        pop (flags);
+        return;
+    }
+
     static const char* const ops[4] = {
         "tosneax", "tosneax", "tosneeax", "tosneeax"
     };
@@ -3915,6 +4090,17 @@ void g_ne (unsigned flags, unsigned long val)
 void g_lt (unsigned flags, unsigned long val)
 /* Test for less than */
 {
+    if ((flags & CF_TYPEMASK) == CF_FLOAT) {
+        if (flags & CF_CONST) {
+            unsigned long bits = FP_TargetBits ((double) (long) val);
+            g_push (flags & ~CF_CONST, 0);
+            g_getimmed (flags | CF_CONST, bits, 0);
+        }
+        AddCodeLine ("jsr tosflt");
+        pop (flags);
+        return;
+    }
+
     static const char* const ops[4] = {
         "tosltax", "tosultax", "toslteax", "tosulteax"
     };
@@ -4099,6 +4285,17 @@ void g_lt (unsigned flags, unsigned long val)
 void g_le (unsigned flags, unsigned long val)
 /* Test for less than or equal to */
 {
+    if ((flags & CF_TYPEMASK) == CF_FLOAT) {
+        if (flags & CF_CONST) {
+            unsigned long bits = FP_TargetBits ((double) (long) val);
+            g_push (flags & ~CF_CONST, 0);
+            g_getimmed (flags | CF_CONST, bits, 0);
+        }
+        AddCodeLine ("jsr tosfle");
+        pop (flags);
+        return;
+    }
+
     static const char* const ops[4] = {
         "tosleax", "tosuleax", "tosleeax", "tosuleeax"
     };
@@ -4214,6 +4411,17 @@ void g_le (unsigned flags, unsigned long val)
 void g_gt (unsigned flags, unsigned long val)
 /* Test for greater than */
 {
+    if ((flags & CF_TYPEMASK) == CF_FLOAT) {
+        if (flags & CF_CONST) {
+            unsigned long bits = FP_TargetBits ((double) (long) val);
+            g_push (flags & ~CF_CONST, 0);
+            g_getimmed (flags | CF_CONST, bits, 0);
+        }
+        AddCodeLine ("jsr tosfgt");
+        pop (flags);
+        return;
+    }
+
     static const char* const ops[4] = {
         "tosgtax", "tosugtax", "tosgteax", "tosugteax"
     };
@@ -4345,6 +4553,17 @@ void g_gt (unsigned flags, unsigned long val)
 void g_ge (unsigned flags, unsigned long val)
 /* Test for greater than or equal to */
 {
+    if ((flags & CF_TYPEMASK) == CF_FLOAT) {
+        if (flags & CF_CONST) {
+            unsigned long bits = FP_TargetBits ((double) (long) val);
+            g_push (flags & ~CF_CONST, 0);
+            g_getimmed (flags | CF_CONST, bits, 0);
+        }
+        AddCodeLine ("jsr tosfge");
+        pop (flags);
+        return;
+    }
+
     static const char* const ops[4] = {
         "tosgeax", "tosugeax", "tosgeeax", "tosugeeax"
     };

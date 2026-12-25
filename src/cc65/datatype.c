@@ -668,13 +668,14 @@ const Type* ArithmeticConvert (const Type* lhst, const Type* rhst)
     ** of the result. This pattern is called the usual arithmetic conversions.
     */
 
-    /* There are additional rules for floating point types that we don't bother with, since
-    ** floating point types are not (yet) supported.
-    ** The integral promotions are performed on both operands.
+    /* GordonOS fork: native float/double (EhBASIC 4-byte values via fp.lib).
+    ** Both float and double have the same 4-byte representation; double wins.
     */
     if (IsClassFloat(lhst) || IsClassFloat(rhst)) {
-        Error ("Floating point arithmetic not supported.");
-        return type_long;
+        if (IsTypeDouble (lhst) || IsTypeDouble (rhst)) {
+            return type_double;
+        }
+        return type_float;
     }
     lhst = IntPromotion (lhst);
     rhst = IntPromotion (rhst);

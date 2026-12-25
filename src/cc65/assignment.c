@@ -495,8 +495,8 @@ static void OpAssignArithmetic (const GenDesc* Gen, ExprDesc* Expr, const char* 
         /* Read the expression on the right side of the '=' or 'op=' */
         MarkedExprWithCheck (hie1, &Expr2);
 
-        /* The rhs must be an integer (or a float, but we don't support that yet */
-        if (!IsClassInt (Expr2.Type)) {
+        /* The rhs must be an integer or float */
+        if (!IsClassInt (Expr2.Type) && !IsClassFloat (Expr2.Type)) {
             Error ("Invalid right operand for binary operator '%s'", Op);
             /* Continue. Wrong code will be generated, but the compiler won't
             ** break, so this is the best error recovery.
@@ -507,7 +507,8 @@ static void OpAssignArithmetic (const GenDesc* Gen, ExprDesc* Expr, const char* 
         ** Beware: Expr2 may contain side effects, so there must not be
         ** code generated for Expr2.
         */
-        if (ED_IsConstAbsInt (&Expr2) && ED_CodeRangeIsEmpty (&Expr2)) {
+        if (!IsClassFloat (Expr->Type) &&
+            ED_IsConstAbsInt (&Expr2) && ED_CodeRangeIsEmpty (&Expr2)) {
 
             /* Since we will operate with a constant, we can remove the push if
             ** the generator has the NOPUSH flag set.
@@ -677,7 +678,8 @@ void OpAddSubAssign (const GenDesc* Gen, ExprDesc *Expr, const char* Op)
     int      MustScale;
 
     /* We currently only handle non-bit-fields in some addressing modes here */
-    if (IsTypeBitField (Expr->Type) || ED_IsLocPrimaryOrExpr (Expr)) {
+    if (IsTypeBitField (Expr->Type) || ED_IsLocPrimaryOrExpr (Expr) ||
+        IsClassFloat (Expr->Type)) {
         /* Use generic routine instead */
         OpAssign (Gen, Expr, Op);
         return;

@@ -128,6 +128,10 @@ Literal* AddLiteral (const char* S);
 Literal* AddLiteralStr (const StrBuf* S);
 /* Add a literal string to the literal pool. Return the literal. */
 
+Literal* AddLiteralBytes (const unsigned char* Data, unsigned Size);
+/* GordonOS fork: add a fixed-size binary literal (e.g. a float constant) to the
+** read-only literal pool. Return the literal. */
+
 
 
 /* End of litpool.h */
