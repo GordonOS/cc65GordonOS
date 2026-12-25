@@ -48,6 +48,7 @@
 #include "asmlabel.h"
 #include "codeent.h"
 #include "codeinfo.h"
+#include "coptgos.h"
 #include "codelab.h"
 #include "error.h"
 #include "global.h"
@@ -1829,6 +1830,11 @@ void CE_GenRegInfo (CodeEntry* E, RegContents* InputRegs)
                        FindTosCmpCond (E->Arg) != CMP_INV) {
                 /* Result is boolean value, so X is zero on output */
                 Out->RegX = 0;
+            }
+
+            /* GordonOS fork: known results of the target stack helpers */
+            if (IS_Get (&GosPeephole)) {
+                GosKnownCallOutputs (E, Out, In);
             }
             break;
 

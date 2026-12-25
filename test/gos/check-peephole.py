@@ -1,0 +1,322 @@
+#!/usr/bin/env python3
+"""Test cc65 --gos-peephole passes and helper result tracking (GordonOS fork)."""
+
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
+WORK = ROOT / "testwrk" / "gos" / "peephole"
+
+
+def tool(name):
+    exe = ROOT / "bin" / (name + ".exe")
+    return exe if exe.exists() else ROOT / "bin" / name
+
+
+CC65 = tool("cc65")
+CA65 = tool("ca65")
+LD65 = tool("ld65")
+SIM65 = tool("sim65")
+
+BASE_FLAGS = ["-O", "-Oi", "-Os", "-Or", "--register-space", "16"]
+
+SOURCE = """\
+static int one (int x) { return x + 1; }
+static int addc (unsigned char a, unsigned char b) { return a + b; }
+void ext (unsigned char c);
+void h (unsigned char *p) { *p = 0; }
+void k (unsigned char c) { if (c) ext (c); }
+int main (void) { return one (2) + addc (3, 4); }
+"""
+
+MUL_SOURCE = """\
+unsigned int mul15 (unsigned int x) { return x * 15u; }
+unsigned int mul60 (unsigned int x) { return x * 60u; }
+unsigned int mul123 (unsigned int x) { return x * 123u; }
+int mod1 (int x) { return x % 1; }
+int modm1 (int x) { return x % -1; }
+"""
+
+MEM_SOURCE = """\
+#include <string.h>
+extern unsigned char extf (void);
+unsigned char storetest (void) { unsigned char r; r = extf (); if (r) r = 1; return r; }
+void memops (unsigned char *d, const unsigned char *s, unsigned char v)
+{
+    unsigned char buf[16];
+    memset (buf, v, 6);
+    memcpy (buf, s, 5);
+    memcpy (d, buf + 1, 4);
+    strcpy ((char *)d, "abc");
+    if (strlen ((char *)d) == 3) d[0] = v;
+}
+"""
+
+MUL_RT_SOURCE = """\
+static unsigned int ref_mul (unsigned int x, unsigned int c)
+{
+    unsigned int r = 0;
+    while (c--) r += x;
+    return r;
+}
+static unsigned int vals[] = { 0, 1, 2, 7, 15, 16, 23, 127, 128, 255, 256, 1000, 32767, 65535 };
+static unsigned int cons[] = { 15, 17, 23, 30, 37, 60, 123, 255 };
+int main (void)
+{
+    unsigned int i, j;
+    for (i = 0; i < sizeof (vals) / sizeof (vals[0]); ++i) {
+        for (j = 0; j < sizeof (cons) / sizeof (cons[0]); ++j) {
+            unsigned int x = vals[i];
+            if ((unsigned int)(x * cons[j]) != ref_mul (x, cons[j])) return 1;
+        }
+        if ((int)vals[i] % 1 != 0) return 2;
+        if ((int)vals[i] % -1 != 0) return 3;
+    }
+    return 0;
+}
+"""
+
+WRAP_SOURCE = """\
+extern unsigned char g (unsigned char);
+extern unsigned int h (unsigned int);
+unsigned char wrap1 (unsigned char x) { return g (x); }
+unsigned int wrap2 (unsigned int x) { return h (x); }
+unsigned int wrap3 (unsigned int x) { return h (x + 1); }
+unsigned char ignore2 (unsigned char a, unsigned char b) { return 1; }
+"""
+
+WRAP_RT_SOURCE = """\
+unsigned char g (unsigned char x) { return (unsigned char)(x + 1); }
+unsigned int h (unsigned int x) { return x + 2; }
+unsigned char wrap1 (unsigned char x) { return g (x); }
+unsigned int wrap2 (unsigned int x) { return h (x); }
+unsigned int wrap3 (unsigned int x) { return h (x + 1); }
+unsigned char ignore2 (unsigned char a, unsigned char b) { (void)a; (void)b; return 1; }
+int main (void)
+{
+    if (wrap1 (5) != 6) return 1;
+    if (wrap2 (300) != 302) return 2;
+    if (wrap3 (5) != 8) return 3;
+    if (ignore2 (7, 9) != 1) return 4;
+    return 0;
+}
+"""
+
+LOCAL_SOURCE = """\
+static unsigned char arr[8];
+static unsigned char sink[3];
+void ext (unsigned char *p, unsigned char a, unsigned char b)
+{
+    sink[0] = p[0]; sink[1] = a; sink[2] = b;
+}
+void f (void) { ext (arr, 1, 2); }
+static int many_inc (int n)
+{
+    int a, b, c;
+    a = 0; b = 0; c = 0;
+    while (n--) { a += 1; b += 1; c += 1; }
+    return a + b + c;
+}
+int main (void)
+{
+    if (many_inc (5) != 15) return 1;
+    f ();
+    if (sink[1] != 1 || sink[2] != 2) return 2;
+    return 0;
+}
+"""
+
+LOCAL_RT_SOURCE = LOCAL_SOURCE
+
+MEM_RT_SOURCE = """\
+#include <string.h>
+static unsigned char src[8] = { 1, 2, 3, 4, 5, 6, 7, 8 };
+static unsigned char dst[8];
+static unsigned char glob[8];
+int main (void)
+{
+    unsigned char buf[16];
+    unsigned char i;
+    char sbuf[8];
+    for (i = 0; i < 16; ++i) buf[i] = i;
+    if (memset (buf, (int)3, 5) != buf) return 1;
+    if (buf[0] != 3 || buf[4] != 3 || buf[5] != 5) return 2;
+    if (memset (glob, (int)i, 7) != glob) return 3;
+    if (glob[0] != 16 || glob[6] != 16) return 4;
+    if (memcpy (buf, src, 6) != buf) return 5;
+    if (buf[0] != 1 || buf[5] != 6) return 6;
+    if (memcpy (dst, buf + 1, 5) != dst) return 7;
+    if (dst[0] != 2 || dst[4] != 6) return 8;
+    if (strcpy (sbuf, "abc") != sbuf) return 9;
+    if (sbuf[0] != 'a' || sbuf[2] != 'c' || sbuf[3] != 0) return 10;
+    if (strlen (sbuf) != 3) return 11;
+    return 0;
+}
+"""
+
+
+def compile_text(tag, source, extra, target="gos"):
+    src = WORK / (tag + ".c")
+    out = WORK / (tag + ".s")
+    src.write_text(source, encoding="ascii", newline="\n")
+    r = subprocess.run([str(CC65), "-t", target] + BASE_FLAGS + extra +
+                       ["-o", str(out), str(src)],
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                       universal_newlines=True)
+    if r.returncode != 0:
+        raise SystemExit("compile failed (%s): %s%s" % (tag, r.stdout, r.stderr))
+    return out.read_text(encoding="ascii")
+
+
+def block(text, name):
+    m = re.search(r"^\.proc\t_%s:.*?^\.endproc" % re.escape(name), text, re.M | re.S)
+    return m.group(0) if m else ""
+
+
+def run_sim(tag, source, extra=None, extra_libs=None):
+    lib = ROOT / "lib" / "sim6502.lib"
+    if not lib.exists():
+        return None
+    s = WORK / (tag + ".s")
+    o = WORK / (tag + ".o")
+    prg = WORK / (tag + ".prg")
+    flags = ["--gos-peephole", "--whole-program"]
+    if extra:
+        flags += extra
+    s.write_text(compile_text(tag, source, flags, "sim6502"),
+                 encoding="ascii", newline="\n")
+    libs = [str(lib)] + [str(x) for x in (extra_libs or []) if x.exists()]
+    for cmd in ([str(CA65), "-t", "sim6502", "-o", str(o), str(s)],
+                [str(LD65), "-t", "sim6502", "-o", str(prg), str(o)] + libs):
+        r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           universal_newlines=True)
+        if r.returncode != 0:
+            raise SystemExit("link step failed (%s): %s%s" % (tag, r.stdout, r.stderr))
+    r = subprocess.run([str(SIM65), "-x", "4000000000", "-c", str(prg)],
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                       universal_newlines=True)
+    return r.returncode == 0
+
+
+def main():
+    if WORK.exists():
+        shutil.rmtree(WORK)
+    WORK.mkdir(parents=True)
+
+    base = compile_text("base", SOURCE, ["--gos-stack-opt"])
+    opt = compile_text("opt", SOURCE, ["--gos-stack-opt", "--gos-peephole"])
+    peeponly = compile_text("peeponly", SOURCE, ["--gos-peephole"])
+
+    one_base = block(base, "one")
+    one_opt = block(opt, "one")
+    addc_base = block(base, "addc")
+    addc_opt = block(opt, "addc")
+    h_base = block(base, "h")
+    h_opt = block(opt, "h")
+    h_peep = block(peeponly, "h")
+    k_base = block(base, "k")
+    k_opt = block(opt, "k")
+
+    mul_base = compile_text("mul_base", MUL_SOURCE, [])
+    mul_opt = compile_text("mul_opt", MUL_SOURCE, ["--gos-peephole"])
+
+    mem_base = compile_text("mem_base", MEM_SOURCE, ["--whole-program"])
+    mem_opt = compile_text("mem_opt", MEM_SOURCE,
+                           ["--whole-program", "--gos-peephole"])
+
+    store_base = block(mem_base, "storetest")
+    store_opt = block(mem_opt, "storetest")
+    memops_base = block(mem_base, "memops")
+    memops_opt = block(mem_opt, "memops")
+
+    loc_base = compile_text("loc_base", LOCAL_SOURCE, ["--gos-stack-opt"])
+    loc_opt = compile_text("loc_opt", LOCAL_SOURCE,
+                           ["--gos-stack-opt", "--gos-peephole"])
+
+    wrap_base = compile_text("wrap_base", WRAP_SOURCE, ["--gos-stack-opt"])
+    wrap_opt = compile_text("wrap_opt", WRAP_SOURCE,
+                            ["--gos-stack-opt", "--gos-peephole"])
+    w1_base = block(wrap_base, "wrap1")
+    w1_opt = block(wrap_opt, "wrap1")
+    w2_opt = block(wrap_opt, "wrap2")
+    w3_opt = block(wrap_opt, "wrap3")
+    ig_opt = block(wrap_opt, "ignore2")
+
+    checks = [
+        ("default keeps the stack-opt flag reload before the add",
+         "jsr     pushax\n\tora     #$00\n\tclc" in one_base),
+        ("--gos-peephole drops the dead ora #$00 and unused frame before the add",
+         "ora     #$00" not in one_opt and "jsr     pushax" not in one_opt and
+         "rts" in one_opt and "clc\n\tadc     #$01" in one_opt),
+        ("--gos-peephole keeps ora #$00 when the following branch uses its flags",
+         "ora     #$00\n\tbeq" in k_base and "ora     #$00\n\tbeq" in k_opt and
+         "jsr     pusha" in k_base and "jsr     pusha" not in k_opt),
+        ("pusha/pushax result tracking turns ldy #$01 after pusha into iny",
+         "ldy     #$01" in addc_base and "iny" in addc_opt and
+         "ldy     #$01" not in addc_opt),
+        ("helper tracking works with --gos-peephole alone",
+         "ldy     #$01" in h_base and "iny" in h_peep and
+         "ldy     #$01" not in h_peep),
+        ("--gos-peephole shortens the pointer parameter load after pushax",
+         "ldy     #$01" in h_base and "iny" in h_opt and
+         "ldy     #$01" not in h_opt),
+        ("--gos-peephole reduces code size",
+         len(opt) < len(base)),
+        ("constant multiply strength reduction replaces tosmula0",
+         "jsr     tosumula0" in mul_base and "tosumula0" not in mul_opt and
+         "ptr1" in mul_opt),
+        ("modulo by 1 and -1 folds to zero",
+         "tosmod" in mul_base and "tosmod" not in mul_opt),
+        ("whole-program inlines selected memory/string helpers",
+         all(x in memops_base for x in ("jsr     _memset", "jsr     _memcpy",
+                                        "jsr     _strcpy", "jsr     _strlen")) and
+         all(x not in memops_opt for x in ("jsr     _memset", "jsr     _memcpy",
+                                           "jsr     _strcpy", "jsr     _strlen"))),
+        ("store followed by load from the same stack slot becomes ora #$00",
+         "sta     (c_sp),y\n\tlda     (c_sp),y" in store_base and
+         "sta     (c_sp),y\n\tora     #$00" in store_opt),
+        ("unused parameter frames are removed and wrappers become tail calls",
+         "jsr     pusha" in w1_base and "jmp     incsp1" in w1_base and
+         "jmp     _g" in w1_opt and "pusha" not in w1_opt and
+         "incsp" not in w1_opt),
+        ("local helper peepholes emit zero2sp/inceq calls and staxysp pointer stores",
+         "inceq" not in loc_base and "staxysp" not in loc_base and
+         "jsr     inceqysp" in loc_opt and "jsr     inceq0sp" in loc_opt and
+         "jsr     staxysp" in loc_opt),
+        ("unused parameter frames keep the caller-argument pop",
+         "jmp     _h" in w2_opt and "pushax" not in w2_opt and
+         "incsp" not in w2_opt and
+         "jmp     _h" in w3_opt and "pushax" not in w3_opt and
+         "incsp" not in w3_opt and
+         "jmp     incsp1" in ig_opt and "incsp2" not in ig_opt and
+         "pusha" not in ig_opt),
+    ]
+
+    rt_mul = run_sim("mul_rt", MUL_RT_SOURCE)
+    rt_mem = run_sim("mem_rt", MEM_RT_SOURCE)
+    rt_wrap = run_sim("wrap_rt", WRAP_RT_SOURCE, ["--gos-stack-opt"])
+    rt_loc = run_sim("loc_rt", LOCAL_RT_SOURCE, ["--gos-stack-opt"],
+                     [ROOT / "lib" / "gos.lib"])
+    if rt_mul is None:
+        print("skip simulated runtime checks (lib/sim6502.lib missing)")
+    else:
+        checks.append(("strength-reduced multiply and modulo runtime results", rt_mul))
+        checks.append(("inlined memset/memcpy/strcpy/strlen runtime results", rt_mem))
+        checks.append(("frame-removed wrappers and ignored arguments runtime results",
+                       rt_wrap))
+        checks.append(("local helper and pointer store runtime results", rt_loc))
+
+    fails = 0
+    for name, ok in checks:
+        print(("ok   " if ok else "FAIL ") + name)
+        if not ok:
+            fails += 1
+    print("%d checks, %d failed" % (len(checks), fails))
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

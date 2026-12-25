@@ -60,6 +60,7 @@ IntStack InlineStdFuncs     = INTSTACK(0);  /* Inline some standard functions */
 IntStack EagerlyInlineFuncs = INTSTACK(0);  /* Eagerly inline some known functions */
 IntStack WholeProgram       = INTSTACK(0);  /* GordonOS fork: whole-program dead data elimination */
 IntStack GosStackOpt        = INTSTACK(0);  /* GordonOS fork: reduced fastcall stack reloads */
+IntStack GosPeephole        = INTSTACK(0);  /* GordonOS fork: target-specific peephole pass */
 IntStack EnableRegVars      = INTSTACK(0);  /* Enable register variables */
 IntStack AllowRegVarAddr    = INTSTACK(0);  /* Allow taking addresses of register vars */
 IntStack RegVarsToCallStack = INTSTACK(0);  /* Save reg variables on call stack */

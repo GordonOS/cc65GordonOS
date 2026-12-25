@@ -536,6 +536,47 @@ static void StdFunc_memcpy (FuncDesc* F attribute ((unused)), ExprDesc* Expr)
             /* Bail out, no need for further processing */
             goto ExitPoint;
         }
+
+        /* GordonOS fork: whole-program mode with the peephole pass can
+        ** inline any memcpy with a small constant size by popping the pushed
+        ** arguments into pointer temporaries. The argument evaluation code
+        ** and pushes are kept, so stack offsets and side effects are intact.
+        */
+        if (IS_Get (&GosPeephole) && IS_Get (&WholeProgram) &&
+            ED_IsConstAbsInt (&Arg3.Expr) && Arg3.Expr.IVal > 0 &&
+            Arg3.Expr.IVal <= 129 &&
+            (Arg1.Expr.Flags & E_SIDE_EFFECTS) == 0 &&
+            (Arg2.Expr.Flags & E_SIDE_EFFECTS) == 0 &&
+            (Arg3.Expr.Flags & E_SIDE_EFFECTS) == 0) {
+            unsigned Count = (unsigned) Arg3.Expr.IVal;
+            unsigned L = GetLocalLabel ();
+
+            /* Drop the count load and the call; keep the pushed arguments. */
+            RemoveCode (&Arg2.End);
+            AddCodeLine ("jsr popax");
+            AddCodeLine ("sta ptr1");
+            AddCodeLine ("stx ptr1+1");
+            pop (CF_INT);
+            AddCodeLine ("jsr popax");
+            AddCodeLine ("sta ptr2");
+            AddCodeLine ("stx ptr2+1");
+            pop (CF_INT);
+            AddCodeLine ("ldy #$%02X", (unsigned char) (Count - 1));
+            g_defcodelabel (L);
+            AddCodeLine ("lda (ptr1),y");
+            AddCodeLine ("sta (ptr2),y");
+            AddCodeLine ("dey");
+            AddCodeLine ("bpl %s", LocalLabelName (L));
+            AddCodeLine ("lda ptr2");
+            AddCodeLine ("ldx ptr2+1");
+
+            /* The function result is an rvalue in the primary register */
+            ED_FinalizeRValLoad (Expr);
+            Expr->Type = GetFuncReturnType (Expr->Type);
+
+            /* Bail out, no need for further processing */
+            goto ExitPoint;
+        }
     }
 
     /* The function result is an rvalue in the primary register */
@@ -753,6 +794,46 @@ static void StdFunc_memset (FuncDesc* F attribute ((unused)), ExprDesc* Expr)
             ** code will get removed by the optimizer if it is not used later.
             */
             AddCodeLine ("lda ptr1");
+
+            /* The function result is an rvalue in the primary register */
+            ED_FinalizeRValLoad (Expr);
+            Expr->Type = GetFuncReturnType (Expr->Type);
+
+            /* Bail out, no need for further processing */
+            goto ExitPoint;
+        }
+
+        /* GordonOS fork: whole-program mode with the peephole pass can
+        ** inline any memset with a small constant size by popping the pushed
+        ** arguments into a fill temporary and a pointer temporary. The
+        ** argument evaluation code and pushes are kept.
+        */
+        if (IS_Get (&GosPeephole) && IS_Get (&WholeProgram) && MemSet &&
+            ED_IsConstAbsInt (&Arg3.Expr) && Arg3.Expr.IVal > 0 &&
+            Arg3.Expr.IVal <= 129 &&
+            (Arg1.Expr.Flags & E_SIDE_EFFECTS) == 0 &&
+            (Arg2.Expr.Flags & E_SIDE_EFFECTS) == 0 &&
+            (Arg3.Expr.Flags & E_SIDE_EFFECTS) == 0) {
+            unsigned Count = (unsigned) Arg3.Expr.IVal;
+            unsigned L = GetLocalLabel ();
+
+            /* Drop the count load and the call; keep the pushed arguments. */
+            RemoveCode (&Arg2.End);
+            AddCodeLine ("jsr popax");
+            AddCodeLine ("sta tmp2");
+            pop (CF_INT);
+            AddCodeLine ("jsr popax");
+            AddCodeLine ("sta ptr2");
+            AddCodeLine ("stx ptr2+1");
+            pop (CF_INT);
+            AddCodeLine ("lda tmp2");
+            AddCodeLine ("ldy #$%02X", (unsigned char) (Count - 1));
+            g_defcodelabel (L);
+            AddCodeLine ("sta (ptr2),y");
+            AddCodeLine ("dey");
+            AddCodeLine ("bpl %s", LocalLabelName (L));
+            AddCodeLine ("lda ptr2");
+            AddCodeLine ("ldx ptr2+1");
 
             /* The function result is an rvalue in the primary register */
             ED_FinalizeRValLoad (Expr);
@@ -1062,6 +1143,53 @@ static void StdFunc_strcpy (FuncDesc* F attribute ((unused)), ExprDesc* Expr)
             goto ExitPoint;
         }
 
+        /* GordonOS fork: whole-program mode can inline strcpy with a
+        ** computed destination pointer and a constant source address. The
+        ** load of the first argument is kept (it leaves the destination in
+        ** the primary register); the push and the call are replaced by an
+        ** inline copy loop.
+        */
+        if (IS_Get (&GosPeephole) && IS_Get (&WholeProgram) &&
+            ED_IsConstAddr (&Arg2.Expr) &&
+            !ED_IsConstAddr (&Arg1.Expr) &&
+            !ED_IsZPInd (&Arg1.Expr) &&
+            !ED_IsStackAddr (&Arg1.Expr) &&
+            (Arg1.Expr.Flags & E_SIDE_EFFECTS) == 0) {
+            unsigned L1 = GetLocalLabel ();
+            unsigned L9 = GetLocalLabel ();
+
+            /* Drop the push of argument #1 and everything after it. */
+            RemoveCode (&Arg1.Push);
+
+            /* Save the destination pointer and load the constant source. */
+            AddCodeLine ("sta ptr2");
+            AddCodeLine ("stx ptr2+1");
+            AddCodeLine ("lda #<(%s)", ED_GetLabelName (&Arg2.Expr, 0));
+            AddCodeLine ("ldx #>(%s)", ED_GetLabelName (&Arg2.Expr, 0));
+            AddCodeLine ("sta ptr1");
+            AddCodeLine ("stx ptr1+1");
+            AddCodeLine ("ldy #$00");
+            g_defcodelabel (L1);
+            AddCodeLine ("lda (ptr1),y");
+            AddCodeLine ("sta (ptr2),y");
+            AddCodeLine ("beq %s", LocalLabelName (L9));
+            AddCodeLine ("iny");
+            AddCodeLine ("bne %s", LocalLabelName (L1));
+            AddCodeLine ("inc ptr1+1");
+            AddCodeLine ("inc ptr2+1");
+            AddCodeLine ("bne %s", LocalLabelName (L1));
+            g_defcodelabel (L9);
+            AddCodeLine ("lda ptr2");
+            AddCodeLine ("ldx ptr2+1");
+
+            /* The function result is an rvalue in the primary register */
+            ED_FinalizeRValLoad (Expr);
+            Expr->Type = GetFuncReturnType (Expr->Type);
+
+            /* Bail out, no need for further processing */
+            goto ExitPoint;
+        }
+
         if (ED_IsStackAddr (&Arg2.Expr) &&
             StackPtr >= -255 &&
             ED_IsConstAddr (&Arg1.Expr)) {
@@ -1325,9 +1453,12 @@ static void StdFunc_strlen (FuncDesc* F attribute ((unused)), ExprDesc* Expr)
 
         /* Last check: We will inline a generic strlen routine if inlining was
         ** requested on the command line, and the code size factor is more than
-        ** 400 (code is 13 bytes vs. 3 for a jsr call).
+        ** 400 (code is 13 bytes vs. 3 for a jsr call). In whole-program mode
+        ** with the GordonOS peephole pass enabled, the inline version is used
+        ** as well, since it removes the runtime member from the task.
         */
-        if (IS_Get (&CodeSizeFactor) > 400 && IS_Get (&EagerlyInlineFuncs)) {
+        if ((IS_Get (&CodeSizeFactor) > 400 && IS_Get (&EagerlyInlineFuncs)) ||
+            (IS_Get (&GosPeephole) && IS_Get (&WholeProgram))) {
 
             /* Load the expression into the primary */
             LoadExpr (CF_NONE, &Arg);

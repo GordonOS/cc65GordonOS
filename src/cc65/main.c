@@ -145,7 +145,8 @@ static void Usage (void)
             "  --warnings-as-errors\t\tTreat warnings as errors\n"
             "  --writable-strings\t\tMake string literals writable\n"
             "  --whole-program\t\tGordonOS fork: whole-program dead static data elimination\n"
-            "  --gos-stack-opt\t\tGordonOS fork: reduced fastcall stack reloads\n",
+            "  --gos-stack-opt\t\tGordonOS fork: reduced fastcall stack reloads\n"
+            "  --gos-peephole\t\tGordonOS fork: target-specific peephole pass\n",
             ProgName);
 }
 
@@ -858,6 +859,15 @@ static void OptGosStackOpt (const char* Opt attribute ((unused)),
 
 
 
+static void OptGosPeephole (const char* Opt attribute ((unused)),
+                            const char* Arg attribute ((unused)))
+/* GordonOS fork: enable target-specific peephole pass */
+{
+    IS_Set (&GosPeephole, 1);
+}
+
+
+
 int main (int argc, char* argv[])
 {
     /* Program long options */
@@ -900,6 +910,7 @@ int main (int argc, char* argv[])
         { "--warnings-as-errors",   0,      OptWarningsAsErrors     },
         { "--writable-strings",     0,      OptWritableStrings      },
         { "--gos-stack-opt",        0,      OptGosStackOpt          },
+        { "--gos-peephole",         0,      OptGosPeephole          },
         { "--whole-program",        0,      OptWholeProgram         },
     };
 

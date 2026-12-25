@@ -55,6 +55,7 @@
 #include "coptbool.h"
 #include "coptc02.h"
 #include "coptcmp.h"
+#include "coptgos.h"
 #include "coptind.h"
 #include "coptjmp.h"
 #include "coptlong.h"
@@ -157,6 +158,10 @@ OPTFUNCDEF ( OptDeadCode,                100 );
 OPTFUNCDEF ( OptDeadJumps,               100 );
 OPTFUNCDEF ( OptDecouple,                100 );
 OPTFUNCDEF ( OptDupLoads,                  0 );
+OPTFUNCDEF ( OptGosFrameOpt,             100 );
+OPTFUNCDEF ( OptGosLocalHelpers,         100 );
+OPTFUNCDEF ( OptGosPointerStore,         100 );
+OPTFUNCDEF ( OptGosPeephole,             100 );
 OPTFUNCDEF ( OptGosStackReload,         100 );
 OPTFUNCDEF ( OptGotoSPAdj,                 0 );
 OPTFUNCDEF ( OptIndLoads1,                 0 );
@@ -298,6 +303,10 @@ static OptFunc* OptFuncs[] = {
     &DOptDeadJumps,
     &DOptDecouple,
     &DOptDupLoads,
+    &DOptGosFrameOpt,
+    &DOptGosLocalHelpers,
+    &DOptGosPointerStore,
+    &DOptGosPeephole,
     &DOptGosStackReload,
     &DOptGotoSPAdj,
     &DOptIndLoads1,
@@ -1038,6 +1047,32 @@ static unsigned RunOptGroup7 (CodeSeg* S)
 
     if (IS_Get (&GosStackOpt)) {
         Changes += RunOptFunc (S, &DOptGosStackReload, 1);
+    }
+
+    if (IS_Get (&GosPeephole)) {
+        unsigned J;
+        for (J = 0; J < 3; ++J) {
+            C = 0;
+            C += RunOptFunc (S, &DOptGosPeephole, 1);
+            C += RunOptFunc (S, &DOptDupLoads, 1);
+            C += RunOptFunc (S, &DOptUnusedLoads, 1);
+            C += RunOptFunc (S, &DOptTransfers1, 1);
+            C += RunOptFunc (S, &DOptStore5, 1);
+            Changes += C;
+            if (C == 0) {
+                break;
+            }
+        }
+        Changes += RunOptFunc (S, &DOptGosLocalHelpers, 1);
+        Changes += RunOptFunc (S, &DOptGosPointerStore, 1);
+        C = RunOptFunc (S, &DOptGosFrameOpt, 1);
+        if (C) {
+            unsigned R = RunOptFunc (S, &DOptRTS, 1);
+            Changes += C + R;
+            if (R) {
+                Changes += RunOptFunc (S, &DOptDeadCode, 1);
+            }
+        }
     }
 
     /* Return the number of changes */

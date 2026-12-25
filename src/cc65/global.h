@@ -68,6 +68,7 @@ extern IntStack         InlineStdFuncs;         /* Inline some standard function
 extern IntStack         EagerlyInlineFuncs;     /* Eagerly inline some known functions */
 extern IntStack         WholeProgram;           /* Whole-program dead data elimination */
 extern IntStack         GosStackOpt;            /* GordonOS fork: reduced fastcall stack reloads */
+extern IntStack         GosPeephole;            /* GordonOS fork: target-specific peephole pass */
 extern IntStack         EnableRegVars;          /* Enable register variables */
 extern IntStack         AllowRegVarAddr;        /* Allow taking addresses of register vars */
 extern IntStack         RegVarsToCallStack;     /* Save reg variables on call stack */

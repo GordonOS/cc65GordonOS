@@ -1,0 +1,618 @@
+/*****************************************************************************/
+/*                                                                           */
+/*                                 coptgos.c                                 */
+/*                                                                           */
+/*                 GordonOS fork: target-specific peepholes                  */
+/*                                                                           */
+/* This file is part of the GordonOS fork of cc65 (see NOTICE).              */
+/* It is an altered source version and is licensed under the zlib licence    */
+/* of the original cc65 distribution.                                        */
+/*                                                                           */
+/*****************************************************************************/
+
+
+
+#include <stdio.h>
+#include <string.h>
+
+/* common */
+#include "xmalloc.h"
+
+/* cc65 */
+#include "codeent.h"
+#include "codeinfo.h"
+#include "codeseg.h"
+#include "coptgos.h"
+#include "reginfo.h"
+
+
+
+/*****************************************************************************/
+/*                       Known stack helper call results                     */
+/*****************************************************************************/
+
+
+
+void GosKnownCallOutputs (const CodeEntry* E, RegContents* Out, const RegContents* In)
+/* Record register values that the GordonOS runtime stack helpers leave
+** behind. The generic code info in codeinfo.c only says which registers are
+** changed, not what is known about the new values. Knowing these values lets
+** the optimizer drop redundant immediate loads after helper calls.
+*/
+{
+    const char* Name = E->Arg;
+
+    /* Functions that leave Y = 0 and preserve A/X */
+    if (strcmp (Name, "pusha") == 0 || strcmp (Name, "pushax") == 0) {
+        Out->RegY = 0;
+    } else if (strcmp (Name, "pushaFF") == 0) {
+        Out->RegY = 0;
+        Out->RegX = 0xFF;
+
+    /* Integer constant pushes: A = value, X = 0, Y = 0 */
+    } else if (strcmp (Name, "push0") == 0) {
+        Out->RegA = 0;
+        Out->RegX = 0;
+        Out->RegY = 0;
+    } else if (strlen (Name) == 5 && strncmp (Name, "push", 4) == 0 &&
+               Name[4] >= '1' && Name[4] <= '7') {
+        Out->RegA = Name[4] - '0';
+        Out->RegX = 0;
+        Out->RegY = 0;
+
+    /* Char constant pushes: A = value, Y = 0, X preserved */
+    } else if (strlen (Name) == 6 && strncmp (Name, "pushc", 5) == 0 &&
+               Name[5] >= '0' && Name[5] <= '2') {
+        Out->RegA = Name[5] - '0';
+        Out->RegY = 0;
+
+    /* pusha0 = ldx #0; pushax: X = 0, Y = 0, A preserved */
+    } else if (strcmp (Name, "pusha0") == 0) {
+        Out->RegX = 0;
+        Out->RegY = 0;
+
+    /* pushw loads A/X itself and ends in pushax: Y = 0 */
+    } else if (strcmp (Name, "pushw") == 0) {
+        Out->RegY = 0;
+
+    /* pushwysp/pushw0sp end with iny: Y = 1 */
+    } else if (strcmp (Name, "pushwysp") == 0 || strcmp (Name, "pushw0sp") == 0) {
+        Out->RegY = 1;
+
+    /* Word/quad loads from the C stack: Y = old Y - 1 / old Y - 3 */
+    } else if (strcmp (Name, "ldax0sp") == 0) {
+        Out->RegY = 0;
+    } else if (strcmp (Name, "ldaxysp") == 0) {
+        if (RegValIsKnown (In->RegY)) {
+            Out->RegY = (In->RegY - 1) & 0xFF;
+        }
+    } else if (strcmp (Name, "ldeax0sp") == 0) {
+        Out->RegY = 0;
+    } else if (strcmp (Name, "ldeaxysp") == 0) {
+        if (RegValIsKnown (In->RegY)) {
+            Out->RegY = (In->RegY - 3) & 0xFF;
+        }
+
+    /* Word/quad stores to the C stack: Y = old Y + 1, A/X preserved */
+    } else if (strcmp (Name, "stax0sp") == 0) {
+        Out->RegY = 1;
+    } else if (strcmp (Name, "staxysp") == 0) {
+        if (RegValIsKnown (In->RegY)) {
+            Out->RegY = (In->RegY + 1) & 0xFF;
+        }
+
+    /* staspidx saves and restores A/X/Y around the indirect store */
+    } else if (strcmp (Name, "staspidx") == 0) {
+        Out->RegA = In->RegA;
+        Out->RegX = In->RegX;
+        Out->RegY = In->RegY;
+
+    /* incsp2 preserves Y; incsp3..8 load Y = N and preserve it */
+    } else if (strcmp (Name, "incsp2") == 0) {
+        Out->RegY = In->RegY;
+    } else if (strlen (Name) == 6 && strncmp (Name, "incsp", 5) == 0 &&
+               Name[5] >= '3' && Name[5] <= '8') {
+        Out->RegY = Name[5] - '0';
+
+    /* subysp uses Y as input and leaves it unchanged */
+    } else if (strcmp (Name, "subysp") == 0) {
+        Out->RegY = In->RegY;
+
+    /* GordonOS local helpers */
+    } else if (strcmp (Name, "zero2sp") == 0) {
+        Out->RegA = 0;
+        Out->RegY = 1;
+    } else if (strcmp (Name, "inceqysp") == 0) {
+        if (RegValIsKnown (In->RegY)) {
+            Out->RegY = (In->RegY + 1) & 0xFF;
+        }
+    } else if (strcmp (Name, "inceq0sp") == 0) {
+        Out->RegY = 1;
+    }
+}
+
+
+
+
+
+/*****************************************************************************/
+/*                         Local initialisation helpers                      */
+/*****************************************************************************/
+
+
+
+static void GosReplaceCall (CodeSeg* S, unsigned Start, unsigned Count,
+                            const char* Name)
+/* Replace Count entries starting at Start with a jsr to Name, moving any
+** labels on the first entry to the new call.
+*/
+{
+    CodeEntry* E = CS_GetEntry (S, Start);
+    CodeEntry* X = NewCodeEntry (OP65_JSR, AM65_ABS, Name, 0, E->LI);
+    CS_MoveLabels (S, E, X);
+    CS_InsertEntry (S, X, Start);
+    CS_DelEntries (S, Start + 1, Count);
+}
+
+
+
+unsigned OptGosLocalHelpers (CodeSeg* S)
+/* Replace repeated local initialisation idioms with the two small GordonOS
+** helpers added for Step 16:
+**
+**   ldy #$00; tya; sta (c_sp),y; iny; sta (c_sp),y  ->  jsr zero2sp
+**   ldx #$00; lda #$01; jsr addeqysp                ->  jsr inceqysp
+**   ldx #$00; lda #$01; jsr addeq0sp                ->  jsr inceq0sp
+**
+** The helpers cost 8 and 9 bytes respectively, so only replace when a
+** function has enough sites to make the call sequence smaller: at least two
+** zero2sp sites, or at least three += 1 sites. This keeps single-site tasks
+** from growing.
+*/
+{
+    typedef struct { unsigned Start; unsigned Count; const char* Name; } Match;
+    unsigned Changes = 0;
+    unsigned Count = CS_GetEntryCount (S);
+    Match* M;
+    unsigned NM = 0;
+    unsigned NZero = 0;
+    unsigned NInc = 0;
+    unsigned I;
+
+    if (Count < 4) {
+        return 0;
+    }
+    M = xmalloc (Count * sizeof (Match));
+
+    for (I = 0; I < Count; ++I) {
+        CodeEntry* E0 = CS_GetEntry (S, I);
+        if (I + 4 < Count) {
+            CodeEntry* E1 = CS_GetEntry (S, I + 1);
+            CodeEntry* E2 = CS_GetEntry (S, I + 2);
+            CodeEntry* E3 = CS_GetEntry (S, I + 3);
+            CodeEntry* E4 = CS_GetEntry (S, I + 4);
+            if (E0->OPC == OP65_LDY && E0->AM == AM65_IMM &&
+                CE_IsKnownImm (E0, 0) && E1->OPC == OP65_TYA &&
+                E2->OPC == OP65_STA && E2->AM == AM65_ZP_INDY &&
+                E2->Arg != 0 && strcmp (E2->Arg, "c_sp") == 0 &&
+                E3->OPC == OP65_INY && E4->OPC == OP65_STA &&
+                E4->AM == AM65_ZP_INDY && E4->Arg != 0 &&
+                strcmp (E4->Arg, "c_sp") == 0 &&
+                !CE_HasLabel (E1) && !CE_HasLabel (E2) &&
+                !CE_HasLabel (E3) && !CE_HasLabel (E4)) {
+                M[NM].Start = I;
+                M[NM].Count = 5;
+                M[NM].Name = "zero2sp";
+                ++NM;
+                ++NZero;
+                I += 4;
+                continue;
+            }
+        }
+        if (I + 2 < Count) {
+            CodeEntry* E1 = CS_GetEntry (S, I + 1);
+            CodeEntry* E2 = CS_GetEntry (S, I + 2);
+            if (E0->OPC == OP65_LDX && E0->AM == AM65_IMM &&
+                CE_IsKnownImm (E0, 0) && E1->OPC == OP65_LDA &&
+                E1->AM == AM65_IMM && CE_IsKnownImm (E1, 1) &&
+                !CE_HasLabel (E1) && !CE_HasLabel (E2) &&
+                E2->OPC == OP65_JSR) {
+                if (CE_IsCallTo (E2, "addeqysp") ||
+                    CE_IsCallTo (E2, "addeq0sp")) {
+                    M[NM].Start = I;
+                    M[NM].Count = 3;
+                    M[NM].Name = CE_IsCallTo (E2, "addeqysp") ?
+                                 "inceqysp" : "inceq0sp";
+                    ++NM;
+                    ++NInc;
+                    I += 2;
+                    continue;
+                }
+            }
+        }
+    }
+
+    /* Apply matches in reverse order so earlier indices stay valid. Only
+    ** use a helper group when its savings exceed the helper's code size
+    ** (zero2sp: 2 sites, +1 helpers: 3 sites). */
+    for (I = NM; I-- > 0; ) {
+        if (strcmp (M[I].Name, "zero2sp") == 0) {
+            if (NZero < 2) {
+                continue;
+            }
+        } else if (NInc < 3) {
+            continue;
+        }
+        GosReplaceCall (S, M[I].Start, M[I].Count, M[I].Name);
+        ++Changes;
+    }
+
+    xfree (M);
+    return Changes;
+}
+
+
+
+/*****************************************************************************/
+/*                       Immediate pointer stack stores                      */
+/*****************************************************************************/
+
+
+
+static int GosPtrArgSym (const CodeEntry* E, int Hi, char* Buf, size_t Size)
+/* Extract the symbol name from `<(name)` (Hi=0) or `>(name)` (Hi=1). */
+{
+    const char* Arg = E->Arg;
+    size_t Len;
+    if (E->OPC != OP65_LDA || E->AM != AM65_IMM || Arg == 0) {
+        return 0;
+    }
+    if (Hi) {
+        if (strncmp (Arg, ">(", 2) != 0) {
+            return 0;
+        }
+    } else {
+        if (strncmp (Arg, "<(", 2) != 0) {
+            return 0;
+        }
+    }
+    Len = strlen (Arg);
+    if (Len < 4 || Arg[Len - 1] != ')' || Len - 2 > Size) {
+        return 0;
+    }
+    Len -= 3;
+    memcpy (Buf, Arg + 2, Len);
+    Buf[Len] = '\0';
+    return 1;
+}
+
+
+
+unsigned OptGosPointerStore (CodeSeg* S)
+/* Shorten a stack slot initialised with an immediate pointer:
+**
+**   lda #<(sym); ldy #off; sta (c_sp),y; iny; lda #>(sym); sta (c_sp),y
+** to
+**   lda #<(sym); ldx #>(sym); ldy #off; jsr staxysp
+**
+** The replacement leaves A as the low byte, X as the high byte and Y as
+** off+1 (staxysp), while the original leaves A as the high byte, X unchanged
+** and N/Z from the high byte. Only apply it when A, X and N/Z from the
+** original sequence are not used afterwards.
+*/
+{
+    unsigned Count = CS_GetEntryCount (S);
+    unsigned* Idx;
+    unsigned N = 0;
+    unsigned I;
+    unsigned Changes = 0;
+
+    if (Count < 6) {
+        return 0;
+    }
+    Idx = xmalloc (Count * sizeof (unsigned));
+    for (I = 0; I + 5 < Count; ++I) {
+        CodeEntry* E0 = CS_GetEntry (S, I);
+        CodeEntry* E1 = CS_GetEntry (S, I + 1);
+        CodeEntry* E2 = CS_GetEntry (S, I + 2);
+        CodeEntry* E3 = CS_GetEntry (S, I + 3);
+        CodeEntry* E4 = CS_GetEntry (S, I + 4);
+        CodeEntry* E5 = CS_GetEntry (S, I + 5);
+        char SymLo[64];
+        char SymHi[64];
+        if (E1->OPC != OP65_LDY || E1->AM != AM65_IMM ||
+            E2->OPC != OP65_STA || E2->AM != AM65_ZP_INDY ||
+            E2->Arg == 0 || strcmp (E2->Arg, "c_sp") != 0 ||
+            E3->OPC != OP65_INY ||
+            E5->OPC != OP65_STA || E5->AM != AM65_ZP_INDY ||
+            E5->Arg == 0 || strcmp (E5->Arg, "c_sp") != 0) {
+            continue;
+        }
+        if (CE_HasLabel (E1) || CE_HasLabel (E2) || CE_HasLabel (E3) ||
+            CE_HasLabel (E4) || CE_HasLabel (E5)) {
+            continue;
+        }
+        if (!GosPtrArgSym (E0, 0, SymLo, sizeof (SymLo)) ||
+            !GosPtrArgSym (E4, 1, SymHi, sizeof (SymHi)) ||
+            strcmp (SymLo, SymHi) != 0) {
+            continue;
+        }
+        /* The original sequence's final A, X and N/Z flags must be dead. */
+        if (RegAUsed (S, I + 6) || RegXUsed (S, I + 6) ||
+            LoadFlagsUsed (S, I + 6)) {
+            continue;
+        }
+        Idx[N++] = I;
+        I += 5;
+    }
+
+    for (I = N; I-- > 0; ) {
+        unsigned Start = Idx[I];
+        CodeEntry* E0 = CS_GetEntry (S, Start);
+        CodeEntry* E1 = CS_GetEntry (S, Start + 1);
+        CodeEntry* E4 = CS_GetEntry (S, Start + 4);
+        CodeEntry* N0 = NewCodeEntry (OP65_LDA, AM65_IMM, E0->Arg, 0, E0->LI);
+        CodeEntry* N1 = NewCodeEntry (OP65_LDX, AM65_IMM, E4->Arg, 0, E4->LI);
+        CodeEntry* N2 = NewCodeEntry (OP65_LDY, AM65_IMM, E1->Arg, 0, E1->LI);
+        CodeEntry* N3 = NewCodeEntry (OP65_JSR, AM65_ABS, "staxysp", 0, E0->LI);
+        CS_MoveLabels (S, E0, N0);
+        CS_DelEntries (S, Start, 6);
+        CS_InsertEntry (S, N3, Start);
+        CS_InsertEntry (S, N2, Start);
+        CS_InsertEntry (S, N1, Start);
+        CS_InsertEntry (S, N0, Start);
+        ++Changes;
+    }
+
+    xfree (Idx);
+    return Changes;
+}
+
+
+
+/*****************************************************************************/
+/*                       Unused parameter frame removal                      */
+/*****************************************************************************/
+
+
+
+static int GosFramePushSize (const char* Arg)
+/* Return the number of bytes pushed by a prologue push helper, or 0. */
+{
+    if (strcmp (Arg, "pusha") == 0 ||
+        (strlen (Arg) == 6 && strncmp (Arg, "pushc", 5) == 0 &&
+         Arg[5] >= '0' && Arg[5] <= '2')) {
+        return 1;
+    }
+    if (strcmp (Arg, "pushax") == 0 || strcmp (Arg, "pusha0") == 0 ||
+        strcmp (Arg, "pushaFF") == 0 ||
+        strcmp (Arg, "pushw") == 0 || strcmp (Arg, "pushwysp") == 0 ||
+        strcmp (Arg, "pushw0sp") == 0 ||
+        (strlen (Arg) == 5 && strncmp (Arg, "push", 4) == 0 &&
+         Arg[4] >= '0' && Arg[4] <= '7')) {
+        return 2;
+    }
+    if (strcmp (Arg, "pusheax") == 0 || strcmp (Arg, "pushl0") == 0 ||
+        strcmp (Arg, "push0ax") == 0) {
+        return 4;
+    }
+    return 0;
+}
+
+
+
+static int GosIsStackHelper (const char* Arg)
+/* True for runtime helpers that read or write the C software stack. */
+{
+    static const char* const Prefix[] = {
+        "push", "pop", "incsp", "decsp", "ldax", "ldeax", "stax", "steax",
+        "addeq", "subeq", "lea", "addysp", "subysp", "ldai", "ldau",
+        "ldptr1", "tos", "swapstk", "callax", "staxspidx", "staspidx",
+        "inceq", "zero2sp"
+    };
+    unsigned I;
+    for (I = 0; I < sizeof (Prefix) / sizeof (Prefix[0]); ++I) {
+        if (strncmp (Arg, Prefix[I], strlen (Prefix[I])) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+
+
+unsigned OptGosFrameOpt (CodeSeg* S)
+/* For a function whose body never touches the C stack, an entry sequence of
+** parameter pushes followed by `jmp incspN` only reserves and then drops an
+** unused frame (and pops any caller-pushed arguments). Remove the unused
+** pushes and reduce the exit to `jmp incsp(N - pushed)` or `rts` when it
+** becomes zero. This is the wrapper/ignored-argument return sequence left
+** after other passes.
+*/
+{
+    unsigned PushCount = 0;
+    unsigned PushBytes = 0;
+    unsigned ExitCount = 0;
+    unsigned ExitBytes = 0;
+    unsigned I;
+    unsigned Count;
+
+    if (S->Func == 0) {
+        return 0;
+    }
+
+    Count = CS_GetEntryCount (S);
+    I = 0;
+    while (I < Count) {
+        CodeEntry* E = CS_GetEntry (S, I);
+        int Size;
+        if (E->OPC != OP65_JSR || (Size = GosFramePushSize (E->Arg)) == 0) {
+            break;
+        }
+        if (CE_HasLabel (E)) {
+            return 0;
+        }
+        PushBytes += (unsigned) Size;
+        ++PushCount;
+        ++I;
+    }
+    if (PushCount == 0) {
+        return 0;
+    }
+
+    for (; I < Count; ++I) {
+        CodeEntry* E = CS_GetEntry (S, I);
+        if (E->Arg != 0 && strstr (E->Arg, "c_sp") != 0) {
+            return 0;
+        }
+        if (E->OPC == OP65_RTS || E->OPC == OP65_RTI) {
+            return 0;
+        }
+        if (E->OPC == OP65_JMP) {
+            unsigned N;
+            if (sscanf (E->Arg, "incsp%u", &N) != 1 || N < 1 || N > 8) {
+                return 0;
+            }
+            if (ExitCount == 0) {
+                ExitBytes = N;
+            } else if (ExitBytes != N) {
+                return 0;
+            }
+            ++ExitCount;
+            continue;
+        }
+        if (E->OPC == OP65_JSR && GosIsStackHelper (E->Arg)) {
+            return 0;
+        }
+    }
+
+    if (ExitCount == 0 || ExitBytes < PushBytes ||
+        ExitBytes - PushBytes > 8) {
+        return 0;
+    }
+
+    /* Remove the unused prologue pushes, then rewrite every exit. */
+    CS_DelEntries (S, 0, PushCount);
+
+    Count = CS_GetEntryCount (S);
+    I = 0;
+    while (I < Count) {
+        CodeEntry* E = CS_GetEntry (S, I);
+        if (E->OPC == OP65_JMP && strncmp (E->Arg, "incsp", 5) == 0) {
+            unsigned Rem = ExitBytes - PushBytes;
+            CodeEntry* X;
+            if (Rem == 0) {
+                X = NewCodeEntry (OP65_RTS, AM65_IMP, 0, 0, E->LI);
+            } else {
+                char Arg[16];
+                strcpy (Arg, "incsp");
+                Arg[5] = (char) ('0' + Rem);
+                Arg[6] = 0;
+                X = NewCodeEntry (OP65_JMP, AM65_ABS, Arg, 0, E->LI);
+            }
+            CS_MoveLabels (S, E, X);
+            CS_InsertEntry (S, X, I);
+            CS_DelEntry (S, I + 1);
+        }
+        ++I;
+    }
+
+    return PushCount + ExitCount;
+}
+
+
+
+/*****************************************************************************/
+/*                             Peephole pass                                 */
+/*****************************************************************************/
+
+
+
+unsigned OptGosPeephole (CodeSeg* S)
+/* Remove a few conservative redundancies left after the code size passes:
+**
+**   ora #$00           -> (removed)   when N/Z from A are not used
+**   sta X; lda X       -> (removed)   when N/Z from A are not used
+**   sta X; lda X; ...  -> sta X; ora #$00 ... when flags are used
+**   ldx #imm; txa      -> lda #imm    when X is dead after the pair
+**   ldy #imm; tya      -> lda #imm    when Y is dead after the pair
+**
+** Register info is regenerated after each change, and the scan restarts, so
+** the liveness checks always see the current code.
+*/
+{
+    unsigned Changes = 0;
+    unsigned I = 0;
+
+    while (I < CS_GetEntryCount (S)) {
+        CodeEntry* E0 = CS_GetEntry (S, I);
+        CodeEntry* E1 = (I + 1 < CS_GetEntryCount (S)) ? CS_GetEntry (S, I + 1) : 0;
+
+        /* Remove an `ora #$00` whose N/Z flags are not used before they are
+        ** overwritten again. A and all other flags are unchanged by it.
+        */
+        if (E0->OPC == OP65_ORA && E0->AM == AM65_IMM && CE_IsKnownImm (E0, 0) &&
+            !CE_HasLabel (E0) &&
+            !LoadFlagsUsed (S, I + 1)) {
+            CS_DelEntry (S, I);
+            ++Changes;
+            CS_GenRegInfo (S);
+            I = 0;
+            continue;
+        }
+
+        /* A store immediately followed by a load from the same location:
+        ** the register already contains the stored value. Remove the load
+        ** when its flags are not used, or replace it with `ora #$00` when
+        ** the N/Z flags from the value are needed.
+        */
+        if (E0->OPC == OP65_STA && E1 != 0 && !CE_HasLabel (E1) &&
+            E1->OPC == OP65_LDA && E0->AM == E1->AM &&
+            E0->Arg != 0 && E1->Arg != 0 && strcmp (E0->Arg, E1->Arg) == 0) {
+            if (!LoadFlagsUsed (S, I + 2)) {
+                CS_DelEntry (S, I + 1);
+            } else {
+                CodeEntry* X = NewCodeEntry (OP65_ORA, AM65_IMM, "$00", 0, E1->LI);
+                CS_InsertEntry (S, X, I + 1);
+                CS_DelEntry (S, I + 2);
+            }
+            ++Changes;
+            CS_GenRegInfo (S);
+            I = 0;
+            continue;
+        }
+
+        if (E1 != 0 && !CE_HasLabel (E1)) {
+            /* ldx #imm; txa -> lda #imm when X is dead after the pair. Both
+            ** set A and N/Z to the immediate; the replacement keeps the old
+            ** X value, which is allowed because X is not used.
+            */
+            if (E0->OPC == OP65_LDX && E0->AM == AM65_IMM &&
+                CE_IsConstImm (E0) && E1->OPC == OP65_TXA &&
+                !RegXUsed (S, I + 2)) {
+                CE_ReplaceOPC (E0, OP65_LDA);
+                CS_DelEntry (S, I + 1);
+                ++Changes;
+                CS_GenRegInfo (S);
+                I = 0;
+                continue;
+            }
+
+            /* ldy #imm; tya -> lda #imm when Y is dead after the pair. */
+            if (E0->OPC == OP65_LDY && E0->AM == AM65_IMM &&
+                CE_IsConstImm (E0) && E1->OPC == OP65_TYA &&
+                !RegYUsed (S, I + 2)) {
+                CE_ReplaceOPC (E0, OP65_LDA);
+                CS_DelEntry (S, I + 1);
+                ++Changes;
+                CS_GenRegInfo (S);
+                I = 0;
+                continue;
+            }
+        }
+
+        ++I;
+    }
+
+    return Changes;
+}
