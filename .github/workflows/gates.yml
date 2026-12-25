@@ -1,0 +1,44 @@
+name: gates
+
+# Validation gates for the GordonOS cc65 fork: build the host toolchain and the
+# retained target libraries, verify the GordonOS output layout and version pin,
+# then run the fork's GOS contract, library and optimiser checks.
+#
+# Required by the "protect main" ruleset through the `gates` job. The release
+# packaging workflow is separate and tag-triggered.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gates-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Build host tools, gos.lib and test libraries
+        run: |
+          set -eu
+          BUILD_ID="Git d8260a3a6" make -j4 bin lib libtest
+          ./bin/cc65 --version
+          ./bin/cc65 --version 2>&1 | grep -q "V2.19 - Git d8260a3a6"
+          test -f lib/gos.lib
+          test -f lib/none.lib
+          test -f lib/sim6502.lib
+          test -f lib/sim65c02.lib
+          test -f cfg/gos.cfg
+          test -f VERSION
+          grep -q "format = gos" cfg/gos.cfg
+
+      - name: GOS output format, library and optimiser checks
+        run: make -C test/gos
