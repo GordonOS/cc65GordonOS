@@ -105,6 +105,32 @@ int main (void)
 }
 """
 
+LOCAL_SOURCE = """\
+static unsigned char arr[8];
+static unsigned char sink[3];
+void ext (unsigned char *p, unsigned char a, unsigned char b)
+{
+    sink[0] = p[0]; sink[1] = a; sink[2] = b;
+}
+void f (void) { ext (arr, 1, 2); }
+static int many_inc (int n)
+{
+    int a, b, c;
+    a = 0; b = 0; c = 0;
+    while (n--) { a += 1; b += 1; c += 1; }
+    return a + b + c;
+}
+int main (void)
+{
+    if (many_inc (5) != 15) return 1;
+    f ();
+    if (sink[1] != 1 || sink[2] != 2) return 2;
+    return 0;
+}
+"""
+
+LOCAL_RT_SOURCE = LOCAL_SOURCE
+
 MEM_RT_SOURCE = """\
 #include <string.h>
 static unsigned char src[8] = { 1, 2, 3, 4, 5, 6, 7, 8 };
@@ -150,7 +176,7 @@ def block(text, name):
     return m.group(0) if m else ""
 
 
-def run_sim(tag, source, extra=None):
+def run_sim(tag, source, extra=None, extra_libs=None):
     lib = ROOT / "lib" / "sim6502.lib"
     if not lib.exists():
         return None
@@ -162,8 +188,9 @@ def run_sim(tag, source, extra=None):
         flags += extra
     s.write_text(compile_text(tag, source, flags, "sim6502"),
                  encoding="ascii", newline="\n")
+    libs = [str(lib)] + [str(x) for x in (extra_libs or []) if x.exists()]
     for cmd in ([str(CA65), "-t", "sim6502", "-o", str(o), str(s)],
-                [str(LD65), "-t", "sim6502", "-o", str(prg), str(o), str(lib)]):
+                [str(LD65), "-t", "sim6502", "-o", str(prg), str(o)] + libs):
         r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                            universal_newlines=True)
         if r.returncode != 0:
@@ -204,6 +231,10 @@ def main():
     store_opt = block(mem_opt, "storetest")
     memops_base = block(mem_base, "memops")
     memops_opt = block(mem_opt, "memops")
+
+    loc_base = compile_text("loc_base", LOCAL_SOURCE, ["--gos-stack-opt"])
+    loc_opt = compile_text("loc_opt", LOCAL_SOURCE,
+                           ["--gos-stack-opt", "--gos-peephole"])
 
     wrap_base = compile_text("wrap_base", WRAP_SOURCE, ["--gos-stack-opt"])
     wrap_opt = compile_text("wrap_opt", WRAP_SOURCE,
@@ -251,6 +282,10 @@ def main():
          "jsr     pusha" in w1_base and "jmp     incsp1" in w1_base and
          "jmp     _g" in w1_opt and "pusha" not in w1_opt and
          "incsp" not in w1_opt),
+        ("local helper peepholes emit zero2sp/inceq calls and staxysp pointer stores",
+         "inceq" not in loc_base and "staxysp" not in loc_base and
+         "jsr     inceqysp" in loc_opt and "jsr     inceq0sp" in loc_opt and
+         "jsr     staxysp" in loc_opt),
         ("unused parameter frames keep the caller-argument pop",
          "jmp     _h" in w2_opt and "pushax" not in w2_opt and
          "incsp" not in w2_opt and
@@ -263,6 +298,8 @@ def main():
     rt_mul = run_sim("mul_rt", MUL_RT_SOURCE)
     rt_mem = run_sim("mem_rt", MEM_RT_SOURCE)
     rt_wrap = run_sim("wrap_rt", WRAP_RT_SOURCE, ["--gos-stack-opt"])
+    rt_loc = run_sim("loc_rt", LOCAL_RT_SOURCE, ["--gos-stack-opt"],
+                     [ROOT / "lib" / "gos.lib"])
     if rt_mul is None:
         print("skip simulated runtime checks (lib/sim6502.lib missing)")
     else:
@@ -270,6 +307,7 @@ def main():
         checks.append(("inlined memset/memcpy/strcpy/strlen runtime results", rt_mem))
         checks.append(("frame-removed wrappers and ignored arguments runtime results",
                        rt_wrap))
+        checks.append(("local helper and pointer store runtime results", rt_loc))
 
     fails = 0
     for name, ok in checks:

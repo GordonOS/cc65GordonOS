@@ -33,6 +33,16 @@ unsigned OptGosPeephole (struct CodeSeg* S);
 ** register is dead afterwards.
 */
 
+unsigned OptGosLocalHelpers (struct CodeSeg* S);
+/* GordonOS fork: replace repeated zero2sp/inceq idioms with the local
+** runtime helpers when a function has enough sites to make calls smaller.
+*/
+
+unsigned OptGosPointerStore (struct CodeSeg* S);
+/* GordonOS fork: shorten immediate pointer stores to the stack into
+** lda/ldx/ldy + jsr staxysp when the replaced sequence's results are unused.
+*/
+
 unsigned OptGosFrameOpt (struct CodeSeg* S);
 /* GordonOS fork: remove an unused parameter prologue and its matching
 ** `jmp incspN` / turn the exit into `rts` or the remaining argument pop.

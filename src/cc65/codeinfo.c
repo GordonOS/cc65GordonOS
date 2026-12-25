@@ -166,6 +166,8 @@ static const FuncInfo FuncInfoTable[] = {
     { "incax7",     REG_AX,             PSTATE_ALL | REG_AXY | REG_TMP1             },
     { "incax8",     REG_AX,             PSTATE_ALL | REG_AXY | REG_TMP1             },
     { "incaxy",     REG_AXY,            PSTATE_ALL | REG_AXY | REG_TMP1             },
+    { "inceq0sp",   SLV_TOP,            PSTATE_ALL | REG_AXY                        },
+    { "inceqysp",   SLV_IND | REG_Y,    PSTATE_ALL | REG_AXY                        },
     { "incsp1",     REG_SP,             PSTATE_ALL | REG_SP                         },
     { "incsp2",     REG_SP,             PSTATE_ALL | REG_SP | REG_Y                 },
     { "incsp3",     REG_SP,             PSTATE_ALL | REG_SP | REG_Y                 },
@@ -380,6 +382,7 @@ static const FuncInfo FuncInfoTable[] = {
     { "tosxoreax",  SLV_TOP | REG_EAX,  PSTATE_ALL | REG_SP | REG_EAXY | REG_TMP1   },
     { "tsteax",     REG_EAX,            PSTATE_ALL | REG_Y                          },
     { "utsteax",    REG_EAX,            PSTATE_ALL | REG_Y                          },
+    { "zero2sp",    REG_SP,             SLV_TOP | REG_AY | PSTATE_ZN                 },
 /* END SORTED.SH */
 };
 #define FuncInfoCount   (sizeof(FuncInfoTable) / sizeof(FuncInfoTable[0]))

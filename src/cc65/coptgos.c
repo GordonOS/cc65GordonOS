@@ -15,6 +15,9 @@
 #include <stdio.h>
 #include <string.h>
 
+/* common */
+#include "xmalloc.h"
+
 /* cc65 */
 #include "codeent.h"
 #include "codeinfo.h"
@@ -114,10 +117,256 @@ void GosKnownCallOutputs (const CodeEntry* E, RegContents* Out, const RegContent
     /* subysp uses Y as input and leaves it unchanged */
     } else if (strcmp (Name, "subysp") == 0) {
         Out->RegY = In->RegY;
+
+    /* GordonOS local helpers */
+    } else if (strcmp (Name, "zero2sp") == 0) {
+        Out->RegA = 0;
+        Out->RegY = 1;
+    } else if (strcmp (Name, "inceqysp") == 0) {
+        if (RegValIsKnown (In->RegY)) {
+            Out->RegY = (In->RegY + 1) & 0xFF;
+        }
+    } else if (strcmp (Name, "inceq0sp") == 0) {
+        Out->RegY = 1;
     }
 }
 
 
+
+
+
+/*****************************************************************************/
+/*                         Local initialisation helpers                      */
+/*****************************************************************************/
+
+
+
+static void GosReplaceCall (CodeSeg* S, unsigned Start, unsigned Count,
+                            const char* Name)
+/* Replace Count entries starting at Start with a jsr to Name, moving any
+** labels on the first entry to the new call.
+*/
+{
+    CodeEntry* E = CS_GetEntry (S, Start);
+    CodeEntry* X = NewCodeEntry (OP65_JSR, AM65_ABS, Name, 0, E->LI);
+    CS_MoveLabels (S, E, X);
+    CS_InsertEntry (S, X, Start);
+    CS_DelEntries (S, Start + 1, Count);
+}
+
+
+
+unsigned OptGosLocalHelpers (CodeSeg* S)
+/* Replace repeated local initialisation idioms with the two small GordonOS
+** helpers added for Step 16:
+**
+**   ldy #$00; tya; sta (c_sp),y; iny; sta (c_sp),y  ->  jsr zero2sp
+**   ldx #$00; lda #$01; jsr addeqysp                ->  jsr inceqysp
+**   ldx #$00; lda #$01; jsr addeq0sp                ->  jsr inceq0sp
+**
+** The helpers cost 8 and 9 bytes respectively, so only replace when a
+** function has enough sites to make the call sequence smaller: at least two
+** zero2sp sites, or at least three += 1 sites. This keeps single-site tasks
+** from growing.
+*/
+{
+    typedef struct { unsigned Start; unsigned Count; const char* Name; } Match;
+    unsigned Changes = 0;
+    unsigned Count = CS_GetEntryCount (S);
+    Match* M;
+    unsigned NM = 0;
+    unsigned NZero = 0;
+    unsigned NInc = 0;
+    unsigned I;
+
+    if (Count < 4) {
+        return 0;
+    }
+    M = xmalloc (Count * sizeof (Match));
+
+    for (I = 0; I < Count; ++I) {
+        CodeEntry* E0 = CS_GetEntry (S, I);
+        if (I + 4 < Count) {
+            CodeEntry* E1 = CS_GetEntry (S, I + 1);
+            CodeEntry* E2 = CS_GetEntry (S, I + 2);
+            CodeEntry* E3 = CS_GetEntry (S, I + 3);
+            CodeEntry* E4 = CS_GetEntry (S, I + 4);
+            if (E0->OPC == OP65_LDY && E0->AM == AM65_IMM &&
+                CE_IsKnownImm (E0, 0) && E1->OPC == OP65_TYA &&
+                E2->OPC == OP65_STA && E2->AM == AM65_ZP_INDY &&
+                E2->Arg != 0 && strcmp (E2->Arg, "c_sp") == 0 &&
+                E3->OPC == OP65_INY && E4->OPC == OP65_STA &&
+                E4->AM == AM65_ZP_INDY && E4->Arg != 0 &&
+                strcmp (E4->Arg, "c_sp") == 0 &&
+                !CE_HasLabel (E1) && !CE_HasLabel (E2) &&
+                !CE_HasLabel (E3) && !CE_HasLabel (E4)) {
+                M[NM].Start = I;
+                M[NM].Count = 5;
+                M[NM].Name = "zero2sp";
+                ++NM;
+                ++NZero;
+                I += 4;
+                continue;
+            }
+        }
+        if (I + 2 < Count) {
+            CodeEntry* E1 = CS_GetEntry (S, I + 1);
+            CodeEntry* E2 = CS_GetEntry (S, I + 2);
+            if (E0->OPC == OP65_LDX && E0->AM == AM65_IMM &&
+                CE_IsKnownImm (E0, 0) && E1->OPC == OP65_LDA &&
+                E1->AM == AM65_IMM && CE_IsKnownImm (E1, 1) &&
+                !CE_HasLabel (E1) && !CE_HasLabel (E2) &&
+                E2->OPC == OP65_JSR) {
+                if (CE_IsCallTo (E2, "addeqysp") ||
+                    CE_IsCallTo (E2, "addeq0sp")) {
+                    M[NM].Start = I;
+                    M[NM].Count = 3;
+                    M[NM].Name = CE_IsCallTo (E2, "addeqysp") ?
+                                 "inceqysp" : "inceq0sp";
+                    ++NM;
+                    ++NInc;
+                    I += 2;
+                    continue;
+                }
+            }
+        }
+    }
+
+    /* Apply matches in reverse order so earlier indices stay valid. Only
+    ** use a helper group when its savings exceed the helper's code size
+    ** (zero2sp: 2 sites, +1 helpers: 3 sites). */
+    for (I = NM; I-- > 0; ) {
+        if (strcmp (M[I].Name, "zero2sp") == 0) {
+            if (NZero < 2) {
+                continue;
+            }
+        } else if (NInc < 3) {
+            continue;
+        }
+        GosReplaceCall (S, M[I].Start, M[I].Count, M[I].Name);
+        ++Changes;
+    }
+
+    xfree (M);
+    return Changes;
+}
+
+
+
+/*****************************************************************************/
+/*                       Immediate pointer stack stores                      */
+/*****************************************************************************/
+
+
+
+static int GosPtrArgSym (const CodeEntry* E, int Hi, char* Buf, size_t Size)
+/* Extract the symbol name from `<(name)` (Hi=0) or `>(name)` (Hi=1). */
+{
+    const char* Arg = E->Arg;
+    size_t Len;
+    if (E->OPC != OP65_LDA || E->AM != AM65_IMM || Arg == 0) {
+        return 0;
+    }
+    if (Hi) {
+        if (strncmp (Arg, ">(", 2) != 0) {
+            return 0;
+        }
+    } else {
+        if (strncmp (Arg, "<(", 2) != 0) {
+            return 0;
+        }
+    }
+    Len = strlen (Arg);
+    if (Len < 4 || Arg[Len - 1] != ')' || Len - 2 > Size) {
+        return 0;
+    }
+    Len -= 3;
+    memcpy (Buf, Arg + 2, Len);
+    Buf[Len] = '\0';
+    return 1;
+}
+
+
+
+unsigned OptGosPointerStore (CodeSeg* S)
+/* Shorten a stack slot initialised with an immediate pointer:
+**
+**   lda #<(sym); ldy #off; sta (c_sp),y; iny; lda #>(sym); sta (c_sp),y
+** to
+**   lda #<(sym); ldx #>(sym); ldy #off; jsr staxysp
+**
+** The replacement leaves A as the low byte, X as the high byte and Y as
+** off+1 (staxysp), while the original leaves A as the high byte, X unchanged
+** and N/Z from the high byte. Only apply it when A, X and N/Z from the
+** original sequence are not used afterwards.
+*/
+{
+    unsigned Count = CS_GetEntryCount (S);
+    unsigned* Idx;
+    unsigned N = 0;
+    unsigned I;
+    unsigned Changes = 0;
+
+    if (Count < 6) {
+        return 0;
+    }
+    Idx = xmalloc (Count * sizeof (unsigned));
+    for (I = 0; I + 5 < Count; ++I) {
+        CodeEntry* E0 = CS_GetEntry (S, I);
+        CodeEntry* E1 = CS_GetEntry (S, I + 1);
+        CodeEntry* E2 = CS_GetEntry (S, I + 2);
+        CodeEntry* E3 = CS_GetEntry (S, I + 3);
+        CodeEntry* E4 = CS_GetEntry (S, I + 4);
+        CodeEntry* E5 = CS_GetEntry (S, I + 5);
+        char SymLo[64];
+        char SymHi[64];
+        if (E1->OPC != OP65_LDY || E1->AM != AM65_IMM ||
+            E2->OPC != OP65_STA || E2->AM != AM65_ZP_INDY ||
+            E2->Arg == 0 || strcmp (E2->Arg, "c_sp") != 0 ||
+            E3->OPC != OP65_INY ||
+            E5->OPC != OP65_STA || E5->AM != AM65_ZP_INDY ||
+            E5->Arg == 0 || strcmp (E5->Arg, "c_sp") != 0) {
+            continue;
+        }
+        if (CE_HasLabel (E1) || CE_HasLabel (E2) || CE_HasLabel (E3) ||
+            CE_HasLabel (E4) || CE_HasLabel (E5)) {
+            continue;
+        }
+        if (!GosPtrArgSym (E0, 0, SymLo, sizeof (SymLo)) ||
+            !GosPtrArgSym (E4, 1, SymHi, sizeof (SymHi)) ||
+            strcmp (SymLo, SymHi) != 0) {
+            continue;
+        }
+        /* The original sequence's final A, X and N/Z flags must be dead. */
+        if (RegAUsed (S, I + 6) || RegXUsed (S, I + 6) ||
+            LoadFlagsUsed (S, I + 6)) {
+            continue;
+        }
+        Idx[N++] = I;
+        I += 5;
+    }
+
+    for (I = N; I-- > 0; ) {
+        unsigned Start = Idx[I];
+        CodeEntry* E0 = CS_GetEntry (S, Start);
+        CodeEntry* E1 = CS_GetEntry (S, Start + 1);
+        CodeEntry* E4 = CS_GetEntry (S, Start + 4);
+        CodeEntry* N0 = NewCodeEntry (OP65_LDA, AM65_IMM, E0->Arg, 0, E0->LI);
+        CodeEntry* N1 = NewCodeEntry (OP65_LDX, AM65_IMM, E4->Arg, 0, E4->LI);
+        CodeEntry* N2 = NewCodeEntry (OP65_LDY, AM65_IMM, E1->Arg, 0, E1->LI);
+        CodeEntry* N3 = NewCodeEntry (OP65_JSR, AM65_ABS, "staxysp", 0, E0->LI);
+        CS_MoveLabels (S, E0, N0);
+        CS_DelEntries (S, Start, 6);
+        CS_InsertEntry (S, N3, Start);
+        CS_InsertEntry (S, N2, Start);
+        CS_InsertEntry (S, N1, Start);
+        CS_InsertEntry (S, N0, Start);
+        ++Changes;
+    }
+
+    xfree (Idx);
+    return Changes;
+}
 
 
 
@@ -158,7 +407,8 @@ static int GosIsStackHelper (const char* Arg)
     static const char* const Prefix[] = {
         "push", "pop", "incsp", "decsp", "ldax", "ldeax", "stax", "steax",
         "addeq", "subeq", "lea", "addysp", "subysp", "ldai", "ldau",
-        "ldptr1", "tos", "swapstk", "callax", "staxspidx", "staspidx"
+        "ldptr1", "tos", "swapstk", "callax", "staxspidx", "staspidx",
+        "inceq", "zero2sp"
     };
     unsigned I;
     for (I = 0; I < sizeof (Prefix) / sizeof (Prefix[0]); ++I) {

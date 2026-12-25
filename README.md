@@ -152,15 +152,24 @@ output is unchanged. The group contains:
   the optimizer then converts `jsr target; rts` wrappers to `jmp target` and
   removes the dead `rts`. Caller-pushed arguments are still popped by the
   reduced `incsp`.
+- **Local initialisation helpers and pointer stores.** Repeated zero-initialise
+  and `+= 1` stack-local idioms are replaced by calls to the small GordonOS
+  helpers `zero2sp`, `inceqysp` and `inceq0sp` when a function has enough sites
+  to save bytes, and an immediate pointer stored into a stack slot becomes
+  `lda/ldx/ldy + jsr staxysp` when the replaced sequence's A/X/flags are dead
+  afterwards. These add `libsrc/runtime/zero2sp.s` and `inceqsp.s` to
+  `gos.lib`.
 
 `--gos-stack-opt` was also extended to recognise the shortened
 `ldy #$01` -> `iny` and `ldy #$00`-less fastcall reload forms that this pass
 can produce. On the GordonOS C corpus with `--gos-stack-opt`,
-`--gos-peephole` reduces total C binary size from 71,360 B to 71,122 B
-(-238 B; code 56,782 -> 56,566 B, fixups 3,677 -> 3,666 B) with the largest
-wins in `csprm` (-50 B), `csprdm1` (-36 B), `hello` (-33 B), `csprdm2`
-(-20 B) and `cspr`/`setpath` (-11 B each), and cuts cycles in `hello`
-(-824) and `csprdm1` (-2,525). The synthetic benchmarks also drop
+`--gos-peephole` reduces total C binary size from 71,360 B to 70,989 B
+(-371 B; code 56,782 -> 56,363 B, fixups 3,677 -> 3,701 B) and code pages
+from 235 to 231 (-4 pages, with `alias`, `cfs`, `csprm` and `setpath` each
+losing one page and the same four losing one live pool page); the largest
+task reductions are `alias` (-96 B), `setpath` (-81 B), `csprm` (-53 B),
+`csprdm1` (-36 B), `hello` (-33 B) and `cfs` (-24 B). It cuts cycles in
+`hello` (-824) and `csprdm1` (-2,525), and the synthetic benchmarks drop
 (`bench_ctrl` -9.4k, `bench_int` -16.4k, `bench_mem` -23.4k cycles). The
 user-facing option and pass guide is `docs/cc65-optimizations.md` in the
 GordonOS repository.
@@ -227,7 +236,7 @@ there.
 The compiler/runtime helper ABI is unchanged: every helper keeps its exact
 cc65 symbol contract and calling convention, and the fixed `CRT_ZP` block,
 `c_sp`/`sp` aliases and zero-page layout stay intact. Current `lib/gos.lib`
-has 400 members and is about 859 KB (down from 506 members / 1,380 KB);
+has 402 members and is about 862 KB (down from 506 members / 1,380 KB);
 `test/gos/check-lib.py` checks the required compiler/stdlib members are
 present, that no removed target-driver members reappear, and prints the
 member count and size. The only tuned helpers so far are `tossubax`

@@ -159,6 +159,8 @@ OPTFUNCDEF ( OptDeadJumps,               100 );
 OPTFUNCDEF ( OptDecouple,                100 );
 OPTFUNCDEF ( OptDupLoads,                  0 );
 OPTFUNCDEF ( OptGosFrameOpt,             100 );
+OPTFUNCDEF ( OptGosLocalHelpers,         100 );
+OPTFUNCDEF ( OptGosPointerStore,         100 );
 OPTFUNCDEF ( OptGosPeephole,             100 );
 OPTFUNCDEF ( OptGosStackReload,         100 );
 OPTFUNCDEF ( OptGotoSPAdj,                 0 );
@@ -302,6 +304,8 @@ static OptFunc* OptFuncs[] = {
     &DOptDecouple,
     &DOptDupLoads,
     &DOptGosFrameOpt,
+    &DOptGosLocalHelpers,
+    &DOptGosPointerStore,
     &DOptGosPeephole,
     &DOptGosStackReload,
     &DOptGotoSPAdj,
@@ -1059,6 +1063,8 @@ static unsigned RunOptGroup7 (CodeSeg* S)
                 break;
             }
         }
+        Changes += RunOptFunc (S, &DOptGosLocalHelpers, 1);
+        Changes += RunOptFunc (S, &DOptGosPointerStore, 1);
         C = RunOptFunc (S, &DOptGosFrameOpt, 1);
         if (C) {
             unsigned R = RunOptFunc (S, &DOptRTS, 1);

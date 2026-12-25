@@ -117,18 +117,23 @@ GordonOS modifications
     test/gos/check-stack-opt.py.
   - Added the opt-in cc65 --gos-peephole optimizer group: added
     src/cc65/coptgos.c and src/cc65/coptgos.h (OptGosPeephole dead-flag,
-    store/load and transfer peepholes; OptGosFrameOpt unused parameter frame
-    and return-sequence cleanup; GosKnownCallOutputs known GordonOS stack
-    helper register results), modified src/cc65/codeent.c (call result
-    tracking when the pass is on), src/cc65/codeopt.c (late duplicate-load/
-    unused-load/transfer cleanup, frame opt and OptRTS/DeadCode follow-up,
-    and option), src/cc65/coptmisc.c (OptGosStackReload also matches the
-    shortened iny and Y=0 reload forms), src/cc65/codegen.c (constant
-    multiply NAF strength reduction and modulo +/-1 folding under the flag),
-    src/cc65/stdfunc.c (whole-program inline paths for strlen, strcpy,
-    memcpy and memset under the flag), src/cc65/global.c, src/cc65/global.h
-    and src/cc65/main.c (option); extended test/gos/check-peephole.py with
-    assembly and sim65 runtime checks and hooked it into test/gos/Makefile.
+    store/load and transfer peepholes; OptGosLocalHelpers zero2sp/inceq
+    idiom replacement; OptGosPointerStore staxysp pointer-store peephole;
+    OptGosFrameOpt unused parameter frame and return-sequence cleanup;
+    GosKnownCallOutputs known GordonOS stack helper register results),
+    modified src/cc65/codeent.c (call result tracking when the pass is on),
+    src/cc65/codeinfo.c (contracts for zero2sp/inceqysp/inceq0sp),
+    src/cc65/codeopt.c (late duplicate-load/unused-load/transfer cleanup,
+    local helper and pointer store passes, frame opt and OptRTS/DeadCode
+    follow-up, and option), src/cc65/coptmisc.c (OptGosStackReload also
+    matches the shortened iny and Y=0 reload forms), src/cc65/codegen.c
+    (constant multiply NAF strength reduction and modulo +/-1 folding under
+    the flag), src/cc65/stdfunc.c (whole-program inline paths for strlen,
+    strcpy, memcpy and memset under the flag), src/cc65/global.c,
+    src/cc65/global.h and src/cc65/main.c (option); added
+    libsrc/runtime/zero2sp.s and libsrc/runtime/inceqsp.s for the local
+    helper peepholes; extended test/gos/check-peephole.py with assembly and
+    sim65 runtime checks and hooked it into test/gos/Makefile.
   - Added native C float/double support backed by fp.lib's 4-byte external
     EhBASIC format: modified src/common/fp.c and src/common/fp.h (target
     encoding, FP_TargetBits), src/cc65/litpool.c and src/cc65/litpool.h
