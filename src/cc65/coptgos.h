@@ -33,6 +33,11 @@ unsigned OptGosPeephole (struct CodeSeg* S);
 ** register is dead afterwards.
 */
 
+unsigned OptGosFrameOpt (struct CodeSeg* S);
+/* GordonOS fork: remove an unused parameter prologue and its matching
+** `jmp incspN` / turn the exit into `rts` or the remaining argument pop.
+*/
+
 void GosKnownCallOutputs (const struct CodeEntry* E,
                           RegContents* Out,
                           const RegContents* In);

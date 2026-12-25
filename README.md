@@ -109,36 +109,62 @@ reduced-frame codegen pass, not a full stackless calling convention; no
 register-bank or fixed `CRT_ZP` layout change is made. On the GordonOS C
 corpus it shrinks 12 tasks by 78 B total and cuts `csprdm1` cycles by ~7.2k.
 
-Target peepholes and helper result tracking (`--gos-peephole`, GordonOS fork)
------------------------------------------------------------------------------
+Target peepholes, strength reduction and helper inlining (`--gos-peephole`, GordonOS fork)
+------------------------------------------------------------------------------------------
 
 `cc65 --gos-peephole` (also `cl65 -Wc --gos-peephole`, or
 `tools/cc-build.py --gos-peephole` in the GordonOS repo) enables the fork's
-first peephole/code-size pass. It is off by default; with the flag off the
-compiler output is unchanged.
+Step 15 optimizer group. It is off by default; with the flag off the compiler
+output is unchanged. The group contains:
 
-The pass teaches the optimizer the register results of the GordonOS stack
-helpers (`pusha`/`pushax`/`pusha0`/`push0`..`push7`/`pushc0`..`pushc2` return
-Y = 0 and known A/X; `staxysp`/`stax0sp`/`ldaxysp`/`ldax0sp` and the
-`ldeax*`/`incsp*`/`subysp` helpers give known Y values; `staspidx` preserves
-A/X/Y), so the existing size and duplicate-load passes can use them: for
-example `ldy #$01` after `pusha`/`pushax` becomes `iny`, `lda #$00` becomes
-`tya` when Y is zero, and a `ldy #$00` after `staspidx` is removed. It then
-reruns the duplicate-load, unused-load and transfer cleanups after the size
-passes and adds three conservative peepholes:
-
-- remove a dead `ora #$00` (after `--gos-stack-opt`, or anywhere A's N/Z flags
-  are overwritten before being read);
-- `ldx #imm; txa` -> `lda #imm` when X is dead after the pair;
-- `ldy #imm; tya` -> `lda #imm` when Y is dead after the pair.
+- **Helper result tracking.** `GosKnownCallOutputs` teaches the optimizer the
+  known register results of the GordonOS stack helpers (`pusha`/`pushax`/
+  `pusha0`/`push0`..`push7`/`pushc0`..`pushc2` leave Y = 0 and known A/X;
+  `staxysp`/`stax0sp`/`ldaxysp`/`ldax0sp`/`ldeax*`/`incsp*`/`subysp` leave
+  known Y values; `staspidx` preserves A/X/Y), so existing size and
+  duplicate-load passes can use them (`ldy #$01` after `pusha` becomes `iny`,
+  `lda #$00` becomes `tya` when Y is zero, `ldy #$00` after `staspidx` is
+  removed). The group then reruns duplicate-load, unused-load, transfer and
+  store cleanups after the size passes.
+- **Peepholes.** Dead `ora #$00` (after `--gos-stack-opt` or anywhere A's N/Z
+  flags are overwritten before being read) is removed; a store immediately
+  followed by a load from the same location drops the load or becomes
+  `ora #$00`; `ldx/ldy #imm; txa/tya` becomes `lda #imm` when the source
+  register is dead.
+- **Strength reduction and constant folding.** A constant multiply
+  (`CF_CHAR`/`CF_INT`, 11..255 with at most three non-adjacent signed digits)
+  is emitted as the matching shift/add/subtract sequence instead of pushing
+  the operand and calling `tosmula0`/`tosmulax` (for example `x * 15` is
+  `(x << 4) - x` and `x * 60` is `((x << 4) - x) << 2`). `x % 1` and signed
+  `x % -1` fold to zero. Constants that already have dedicated helpers
+  (`3, 5, 6, 7, 9, 10`), powers of two, negative multipliers, `long` and
+  `float` keep their existing code paths.
+- **Whole-program helper inlining.** With `--whole-program` (and `-Os`, as
+  used by `cc-build.py`), `strlen` with any pointer argument, `strcpy` with a
+  computed destination and constant source, and `memcpy`/`memset` with any
+  pointer arguments and a small constant size (1..129) are emitted inline.
+  Argument evaluation stays in place; pushed arguments are popped into
+  pointer temporaries and the constant-size loop is unrolled to a counted /
+  `bpl` loop. Larger or non-constant sizes still call the library routines.
+- **Unused parameter frames and wrapper returns.** A function whose body never
+  touches the C stack (`c_sp` or stack helpers) loses its entry parameter
+  pushes and its `jmp incspN` exits become `jmp incsp(N-pushed)` or `rts`;
+  the optimizer then converts `jsr target; rts` wrappers to `jmp target` and
+  removes the dead `rts`. Caller-pushed arguments are still popped by the
+  reduced `incsp`.
 
 `--gos-stack-opt` was also extended to recognise the shortened
 `ldy #$01` -> `iny` and `ldy #$00`-less fastcall reload forms that this pass
-can produce. On the GordonOS C corpus with `--gos-stack-opt`, the four largest
-wins are `csprdm1` -36 B, `csprdm2` -20 B, `setpath` -11 B and `sum` -8 B;
-total C binary size falls by 125 B with no fixup changes. The strategy and
-remaining candidates are recorded in the GordonOS repository's
-`docs/plans/cc65-fork-plan.md` (Step 15).
+can produce. On the GordonOS C corpus with `--gos-stack-opt`,
+`--gos-peephole` reduces total C binary size from 71,360 B to 71,122 B
+(-238 B; code 56,782 -> 56,566 B, fixups 3,677 -> 3,666 B) with the largest
+wins in `csprm` (-50 B), `csprdm1` (-36 B), `hello` (-33 B), `csprdm2`
+(-20 B) and `cspr`/`setpath` (-11 B each), and cuts cycles in `hello`
+(-824) and `csprdm1` (-2,525). The synthetic benchmarks also drop
+(`bench_ctrl` -9.4k, `bench_int` -16.4k, `bench_mem` -23.4k cycles). The
+strategy and remaining candidates are recorded in the GordonOS repository's
+`docs/plans/cc65-fork-plan.md` (Step 15) and the user-facing guide in
+`docs/cc65-optimizations.md`.
 
 Native C float and double (GordonOS fork)
 -----------------------------------------

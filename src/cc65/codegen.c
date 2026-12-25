@@ -2825,6 +2825,86 @@ void g_rsub (unsigned flags, unsigned long val)
 
 
 
+static int GosMulConst (unsigned flags, unsigned Val)
+/* GordonOS fork: multiply the value in AX by a small constant using a signed
+** power-of-two decomposition (NAF) and shifts/adds/subtracts. Handles the
+** CF_CHAR/CF_INT 16-bit cases where no dedicated runtime helper exists.
+** Return true if code was generated.
+*/
+{
+    unsigned Pos[8];
+    int      Sign[8];
+    int      Count = 0;
+    unsigned X = Val;
+    int      Bit = 0;
+    int      Prev;
+    int      I;
+
+    if (Val < 11 || Val > 255) {
+        return 0;
+    }
+
+    /* Convert Val to non-adjacent form digits (least significant first). */
+    while (X != 0) {
+        if (X & 1) {
+            int D = ((X & 3) == 3) ? -1 : 1;
+            if (Count >= (int)(sizeof (Pos) / sizeof (Pos[0]))) {
+                return 0;
+            }
+            Pos[Count] = (unsigned) Bit;
+            Sign[Count] = D;
+            ++Count;
+            if (D > 0) {
+                X = (X - 1) >> 1;
+            } else {
+                X = (X + 1) >> 1;
+            }
+        } else {
+            X >>= 1;
+        }
+        ++Bit;
+    }
+
+    /* Keep the generated sequence compact. */
+    if (Count < 2 || Count > 3) {
+        return 0;
+    }
+
+    AddCodeLine ("sta ptr1");
+    AddCodeLine ("stx ptr1+1");
+
+    Prev = (int) Pos[Count - 1];
+    for (I = Count - 2; I >= 0; --I) {
+        int Shift = Prev - (int) Pos[I];
+        if (Shift > 0) {
+            g_asl (flags, (unsigned long) Shift);
+        }
+        if (Sign[I] > 0) {
+            AddCodeLine ("clc");
+            AddCodeLine ("adc ptr1");
+        } else {
+            AddCodeLine ("sec");
+            AddCodeLine ("sbc ptr1");
+        }
+        AddCodeLine ("sta tmp2");
+        AddCodeLine ("txa");
+        if (Sign[I] > 0) {
+            AddCodeLine ("adc ptr1+1");
+        } else {
+            AddCodeLine ("sbc ptr1+1");
+        }
+        AddCodeLine ("tax");
+        AddCodeLine ("lda tmp2");
+        Prev = (int) Pos[I];
+    }
+    if (Prev > 0) {
+        g_asl (flags, (unsigned long) Prev);
+    }
+    return 1;
+}
+
+
+
 void g_mul (unsigned flags, unsigned long val)
 /* Primary = TOS * Primary */
 {
@@ -2864,6 +2944,15 @@ void g_mul (unsigned flags, unsigned long val)
             /* Done */
             return;
         }
+    }
+
+    /* GordonOS fork: strength-reduce other small constant multipliers using
+    ** a shift/add/subtract decomposition of AX. */
+    if ((flags & CF_CONST) && IS_Get (&GosPeephole) &&
+        (flags & CF_FORCECHAR) == 0 &&
+        ((flags & CF_TYPEMASK) == CF_CHAR || (flags & CF_TYPEMASK) == CF_INT) &&
+        GosMulConst (flags, (unsigned) val)) {
+        return;
     }
 
     /* If the right hand side is const, the lhs is not on stack but still
@@ -3099,6 +3188,13 @@ void g_mod (unsigned flags, unsigned long val)
         "tosmodax", "tosumodax", "tosmodeax", "tosumodeax"
     };
     int p2;
+
+    /* GordonOS fork: x % 1 and signed x % -1 are always zero. */
+    if ((flags & CF_CONST) && IS_Get (&GosPeephole) &&
+        (val == 1 || (((flags & CF_UNSIGNED) == 0) && (long) val == -1))) {
+        g_getimmed (flags | CF_CONST, 0, 0);
+        return;
+    }
 
     /* Check if we can do some cost reduction */
     if ((flags & CF_CONST) && (flags & CF_UNSIGNED) && val != 0xFFFFFFFF && (p2 = PowerOf2 (val)) >= 0) {
