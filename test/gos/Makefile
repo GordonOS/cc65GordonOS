@@ -10,6 +10,7 @@ all:
 	$(PYTHON) check-lib.py
 	$(PYTHON) check-whole-program.py
 	$(PYTHON) check-stack-opt.py
+	$(PYTHON) check-peephole.py
 
 clean:
 	-$(RM) -r ../../testwrk/gos

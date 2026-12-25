@@ -55,6 +55,7 @@
 #include "coptbool.h"
 #include "coptc02.h"
 #include "coptcmp.h"
+#include "coptgos.h"
 #include "coptind.h"
 #include "coptjmp.h"
 #include "coptlong.h"
@@ -157,6 +158,7 @@ OPTFUNCDEF ( OptDeadCode,                100 );
 OPTFUNCDEF ( OptDeadJumps,               100 );
 OPTFUNCDEF ( OptDecouple,                100 );
 OPTFUNCDEF ( OptDupLoads,                  0 );
+OPTFUNCDEF ( OptGosPeephole,             100 );
 OPTFUNCDEF ( OptGosStackReload,         100 );
 OPTFUNCDEF ( OptGotoSPAdj,                 0 );
 OPTFUNCDEF ( OptIndLoads1,                 0 );
@@ -298,6 +300,7 @@ static OptFunc* OptFuncs[] = {
     &DOptDeadJumps,
     &DOptDecouple,
     &DOptDupLoads,
+    &DOptGosPeephole,
     &DOptGosStackReload,
     &DOptGotoSPAdj,
     &DOptIndLoads1,
@@ -1038,6 +1041,22 @@ static unsigned RunOptGroup7 (CodeSeg* S)
 
     if (IS_Get (&GosStackOpt)) {
         Changes += RunOptFunc (S, &DOptGosStackReload, 1);
+    }
+
+    if (IS_Get (&GosPeephole)) {
+        unsigned J;
+        for (J = 0; J < 3; ++J) {
+            C = 0;
+            C += RunOptFunc (S, &DOptGosPeephole, 1);
+            C += RunOptFunc (S, &DOptDupLoads, 1);
+            C += RunOptFunc (S, &DOptUnusedLoads, 1);
+            C += RunOptFunc (S, &DOptTransfers1, 1);
+            C += RunOptFunc (S, &DOptStore5, 1);
+            Changes += C;
+            if (C == 0) {
+                break;
+            }
+        }
     }
 
     /* Return the number of changes */

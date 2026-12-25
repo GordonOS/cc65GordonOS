@@ -109,6 +109,37 @@ reduced-frame codegen pass, not a full stackless calling convention; no
 register-bank or fixed `CRT_ZP` layout change is made. On the GordonOS C
 corpus it shrinks 12 tasks by 78 B total and cuts `csprdm1` cycles by ~7.2k.
 
+Target peepholes and helper result tracking (`--gos-peephole`, GordonOS fork)
+-----------------------------------------------------------------------------
+
+`cc65 --gos-peephole` (also `cl65 -Wc --gos-peephole`, or
+`tools/cc-build.py --gos-peephole` in the GordonOS repo) enables the fork's
+first peephole/code-size pass. It is off by default; with the flag off the
+compiler output is unchanged.
+
+The pass teaches the optimizer the register results of the GordonOS stack
+helpers (`pusha`/`pushax`/`pusha0`/`push0`..`push7`/`pushc0`..`pushc2` return
+Y = 0 and known A/X; `staxysp`/`stax0sp`/`ldaxysp`/`ldax0sp` and the
+`ldeax*`/`incsp*`/`subysp` helpers give known Y values; `staspidx` preserves
+A/X/Y), so the existing size and duplicate-load passes can use them: for
+example `ldy #$01` after `pusha`/`pushax` becomes `iny`, `lda #$00` becomes
+`tya` when Y is zero, and a `ldy #$00` after `staspidx` is removed. It then
+reruns the duplicate-load, unused-load and transfer cleanups after the size
+passes and adds three conservative peepholes:
+
+- remove a dead `ora #$00` (after `--gos-stack-opt`, or anywhere A's N/Z flags
+  are overwritten before being read);
+- `ldx #imm; txa` -> `lda #imm` when X is dead after the pair;
+- `ldy #imm; tya` -> `lda #imm` when Y is dead after the pair.
+
+`--gos-stack-opt` was also extended to recognise the shortened
+`ldy #$01` -> `iny` and `ldy #$00`-less fastcall reload forms that this pass
+can produce. On the GordonOS C corpus with `--gos-stack-opt`, the four largest
+wins are `csprdm1` -36 B, `csprdm2` -20 B, `setpath` -11 B and `sum` -8 B;
+total C binary size falls by 125 B with no fixup changes. The strategy and
+remaining candidates are recorded in the GordonOS repository's
+`docs/plans/cc65-fork-plan.md` (Step 15).
+
 Native C float and double (GordonOS fork)
 -----------------------------------------
 
