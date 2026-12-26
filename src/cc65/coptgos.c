@@ -567,7 +567,10 @@ unsigned OptGosPeephole (CodeSeg* S)
             CE_IsConstImm (E1)) {
             CodeEntry* E2 = CS_GetEntry (S, I + 2);
             if (E2->OPC == OP65_JSR && E2->Arg != 0 &&
-                strcmp (E2->Arg, "pushax") == 0) {
+                strcmp (E2->Arg, "pushax") == 0 &&
+                !CE_HasLabel (E2)) {
+                /* Only when no other path enters at the pushax: pusha0
+                ** forces X=0, while other predecessors may supply X. */
                 CodeEntry* X = NewCodeEntry (OP65_LDA, AM65_IMM, E1->Arg,
                                              0, E1->LI);
                 CS_MoveLabels (S, E0, X);

@@ -11,6 +11,7 @@ all:
 	$(PYTHON) check-whole-program.py
 	$(PYTHON) check-stack-opt.py
 	$(PYTHON) check-peephole.py
+	$(PYTHON) check-fuzz.py
 
 clean:
 	-$(RM) -r ../../testwrk/gos
