@@ -141,6 +141,12 @@ GordonOS modifications
     src/cc65/typeconv.c, src/cc65/initdata.c, src/cc65/assignment.c and
     src/cc65/codegen.c (literals, loads/stores, arithmetic, comparisons,
     conversions, static initializers and diagnostics).
+  - Added the differential fuzz/regression harness (test/gos/check-fuzz.py)
+    and fixed optimizer issues it found: AdjustStackOffset reload of relative
+    helper Y outputs (src/cc65/codeoptutil.c), OptCmp3 carry-use check on the
+    fallthrough path (src/cc65/coptcmp.c), and the pusha0 peephole now avoids
+    labelled pushax entries (src/cc65/coptgos.c). Hooked check-fuzz.py into
+    test/gos/Makefile.
   - Deleted or removed upstream files as listed in the git history.
 
   Initial visible-fork notice commit:

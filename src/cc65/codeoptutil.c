@@ -936,7 +936,19 @@ void AdjustStackOffset (StackOpData* D, unsigned Offs)
             unsigned R = REG_Y | (E->Chg & ~REG_A);
             R = GetRegInfo (D->Code, I + 1, R) & R;
             if ((R & REG_Y) != 0) {
-                const char* Arg = MakeHexArg (E->RI->In.RegY);
+                /* GordonOS fork: helpers such as ldaxysp/ldeaxysp/staxysp
+                ** and addeqysp return a Y value relative to the incoming
+                ** stack offset (usually +/-1 or -3).  When that output is
+                ** tracked, reload the old *output* value so that the same
+                ** -Offs correction applied to the following stack access
+                ** produces the right adjusted offset.  Constant-output
+                ** pushes (pushwysp) keep the historical input reload.
+                */
+                int UseOutY = RegValIsKnown (E->RI->Out.RegY) &&
+                              strcmp (E->Arg, "pushwysp") != 0 &&
+                              strcmp (E->Arg, "pushw0sp") != 0;
+                const char* Arg = MakeHexArg (UseOutY ? E->RI->Out.RegY
+                                                     : E->RI->In.RegY);
                 if ((R & PSTATE_ZN) != 0 && (R & ~(REG_Y | PSTATE_ZN)) == 0) {
                     CodeEntry* N;
                     if ((N = CS_GetNextEntry (D->Code, I)) != 0 &&

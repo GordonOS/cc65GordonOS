@@ -281,6 +281,12 @@ unsigned OptCmp3 (CodeSeg* S)
                 CodeEntry* E;
                 CodeEntry* N;
                 if ((E = CS_GetNextEntry (S, I+2)) != 0         &&
+                    E->OPC != OP65_BCC                          &&
+                    E->OPC != OP65_BCS                          &&
+                    E->OPC != OP65_JCC                          &&
+                    E->OPC != OP65_JCS                          &&
+                    (E->OPC != OP65_JSR                 ||
+                    FindBoolCmpCond (E->Arg) == CMP_INV)        &&
                     L[2]->JumpTo != 0                           &&
                     (N = L[2]->JumpTo->Owner) != 0              &&
                     N->OPC != OP65_BCC                          &&

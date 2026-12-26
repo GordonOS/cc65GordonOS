@@ -239,7 +239,12 @@ cc65 symbol contract and calling convention, and the fixed `CRT_ZP` block,
 has 402 members and is about 862 KB (down from 506 members / 1,380 KB);
 `test/gos/check-lib.py` checks the required compiler/stdlib members are
 present, that no removed target-driver members reappear, and prints the
-member count and size. The only tuned helpers so far are `tossubax`
+member count and size. `test/gos/check-fuzz.py` is a deterministic
+differential fuzz/regression harness: it generates C programs, compiles each
+with and without `--gos-peephole` (plus the unoptimized reference), runs them
+under `sim65`, and expects identical stdout/exit status. It always runs fixed
+regression seeds for optimizer bugs found so far; `--cases`, `--seed`,
+`--keep`, `--strict-baseline` and `--verbose` control the run. The only tuned helpers so far are `tossubax`
 (`libsrc/runtime/sub.s`), which drops TOS with `incsp2` instead of `addysp1`,
 and `fgets` (`libsrc/common/fgets.s`), which lost one unused BSS byte.
 
@@ -253,7 +258,7 @@ Layout
 | `cfg/` | Linker configs for `gos` (`gos.cfg` tasks/libraries and `gos-ovl.cfg` C overlays, weak-symbol parameterised via `ld65 -D`; both select the `gos` output format), plus `none`, `sim6502`, `sim65c02` (test support) |
 | `include/` | Retained C headers for the generic runtime and tests (cc65 target-driver headers removed; `conio.h` stays for the test-only libraries) |
 | `asminc/` | Retained assembler include files (cc65 target-driver includes removed) |
-| `test/` | Upstream compiler/assembler/linker regression tests, plus `test/gos` (ld65 GOS output format contract and negative tests and the `gos.lib` member check, run by `make test` or `make -C test/gos`) |
+| `test/` | Upstream compiler/assembler/linker regression tests, plus `test/gos` (ld65 GOS output format contract and negative tests, the `gos.lib` member check, peephole/stack-opt/whole-program checks and the differential fuzz/regression harness `check-fuzz.py`, run by `make test` or `make -C test/gos`) |
 | `doc/` | Core tool and library documentation; target-specific docs removed |
 
 Documentation and upstream resources
