@@ -3058,6 +3058,44 @@ void g_mul (unsigned flags, unsigned long val)
 
 
 
+
+static int GosDivConst (unsigned Flags, unsigned long Val, int IsMod)
+/* GordonOS fork: route unsigned integer division/remainder by an 8-bit
+** constant to the compact runtime helpers.  The divisor is passed in Y and
+** the primary register (AX or EAX) carries the dividend, so no stack frame
+** or 16/32-bit division loop is needed.  Only active with --gos-peephole and
+** only for unsigned char/int/long constants 2..255; powers of two keep their
+** existing shift/AND fast paths.
+*/
+{
+    const char* Name;
+    unsigned char D;
+
+    if (!IS_Get (&GosPeephole) || (Flags & CF_CONST) == 0 ||
+        (Flags & CF_UNSIGNED) == 0 || Val < 2 || Val > 255) {
+        return 0;
+    }
+    switch (Flags & CF_TYPEMASK) {
+        case CF_INT:
+            if (Flags & CF_FORCECHAR) {
+                return 0;
+            }
+            Name = IsMod ? "umod16by8c" : "udiv16by8c";
+            break;
+        case CF_LONG:
+            Name = IsMod ? "umod32by8c" : "udiv32by8c";
+            break;
+        default:
+            return 0;
+    }
+    D = (unsigned char) Val;
+    AddCodeLine ("ldy #$%02X", D);
+    AddCodeLine ("jsr %s", Name);
+    return 1;
+}
+
+
+
 void g_div (unsigned flags, unsigned long val)
 /* Primary = TOS / Primary */
 {
@@ -3167,6 +3205,12 @@ void g_div (unsigned flags, unsigned long val)
             return;
         }
 
+        /* GordonOS fork: unsigned divide/modulo by a small constant uses
+        ** the AX/EAX-in, Y-divisor helpers. */
+        if (GosDivConst (flags, val, 0)) {
+            return;
+        }
+
         /* If we go here, we didn't emit code. Push the lhs on stack and fall
         ** into the normal, non-optimized stuff.
         */
@@ -3201,6 +3245,10 @@ void g_mod (unsigned flags, unsigned long val)
         /* We can do that with an AND operation */
         g_and (flags, val - 1);
     } else {
+        /* GordonOS fork: unsigned modulo by a small constant. */
+        if (GosDivConst (flags, val, 1)) {
+            return;
+        }
         /* Do it the hard way... */
         if (flags & CF_CONST) {
             /* lhs is not on stack */

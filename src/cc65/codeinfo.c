@@ -381,6 +381,10 @@ static const FuncInfo FuncInfoTable[] = {
     { "tosxorax",   SLV_TOP | REG_AX,   PSTATE_ALL | REG_SP | REG_AXY | REG_TMP1    },
     { "tosxoreax",  SLV_TOP | REG_EAX,  PSTATE_ALL | REG_SP | REG_EAXY | REG_TMP1   },
     { "tsteax",     REG_EAX,            PSTATE_ALL | REG_Y                          },
+    { "udiv16by8c",  REG_AXY,           PSTATE_ALL | REG_ALL                        },
+    { "udiv32by8c",  REG_EAXY,          PSTATE_ALL | REG_ALL                        },
+    { "umod16by8c",  REG_AXY,           PSTATE_ALL | REG_ALL                        },
+    { "umod32by8c",  REG_EAXY,          PSTATE_ALL | REG_ALL                        },
     { "utsteax",    REG_EAX,            PSTATE_ALL | REG_Y                          },
     { "zero2sp",    REG_SP,             SLV_TOP | REG_AY | PSTATE_ZN                 },
 /* END SORTED.SH */

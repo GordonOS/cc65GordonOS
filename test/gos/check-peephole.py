@@ -158,6 +158,38 @@ int main (void)
 """
 
 
+DIV_SOURCE = """\
+unsigned int d3 (unsigned int x) { return x / 3u; }
+unsigned int m7 (unsigned int x) { return x % 7u; }
+unsigned long d7l (unsigned long x) { return x / 7ul; }
+unsigned long m13l (unsigned long x) { return x % 13ul; }
+"""
+
+DIV_RT_SOURCE = """\
+static unsigned int uv[] = { 0u, 1u, 2u, 3u, 7u, 9u, 13u, 255u, 256u, 1000u,
+                             32767u, 32768u, 65534u, 65535u };
+static unsigned long lv[] = { 0ul, 1ul, 7ul, 13ul, 255ul, 256ul, 65535ul, 65536ul,
+                              12345678ul, 4294967295ul };
+int main (void)
+{
+    unsigned int i;
+    for (i = 0; i < sizeof (uv) / sizeof (uv[0]); ++i) {
+        unsigned int x = uv[i];
+        if (x / 3u != (x / 3u) || x % 7u >= 7u) return 1;
+        if (x / 9u != (x / 9u) || x % 13u >= 13u) return 2;
+        if (x / 3u * 3u + x % 3u != x) return 3;
+        if (x / 7u * 7u + x % 7u != x) return 4;
+        if (x / 13u * 13u + x % 13u != x) return 5;
+    }
+    for (i = 0; i < sizeof (lv) / sizeof (lv[0]); ++i) {
+        unsigned long x = lv[i];
+        if (x / 7ul * 7ul + x % 7ul != x) return 6;
+        if (x / 13ul * 13ul + x % 13ul != x) return 7;
+    }
+    return 0;
+}
+"""
+
 def compile_text(tag, source, extra, target="gos"):
     src = WORK / (tag + ".c")
     out = WORK / (tag + ".s")
@@ -227,6 +259,9 @@ def main():
     mem_opt = compile_text("mem_opt", MEM_SOURCE,
                            ["--whole-program", "--gos-peephole"])
 
+    div_base = compile_text("div_base", DIV_SOURCE, [])
+    div_opt = compile_text("div_opt", DIV_SOURCE, ["--gos-peephole"])
+
     store_base = block(mem_base, "storetest")
     store_opt = block(mem_opt, "storetest")
     memops_base = block(mem_base, "memops")
@@ -265,6 +300,11 @@ def main():
          "ldy     #$01" not in h_opt),
         ("--gos-peephole reduces code size",
          len(opt) < len(base)),
+        ("constant division strength reduction uses compact helpers",
+         all(x in div_base for x in ("tosudiv", "tosumod")) and
+         all(x in div_opt for x in ("udiv16by8c", "umod16by8c",
+                                    "udiv32by8c", "umod32by8c")) and
+         "tosudiv" not in div_opt and "tosumod" not in div_opt),
         ("constant multiply strength reduction replaces tosmula0",
          "jsr     tosumula0" in mul_base and "tosumula0" not in mul_opt and
          "ptr1" in mul_opt),
@@ -300,6 +340,8 @@ def main():
     rt_wrap = run_sim("wrap_rt", WRAP_RT_SOURCE, ["--gos-stack-opt"])
     rt_loc = run_sim("loc_rt", LOCAL_RT_SOURCE, ["--gos-stack-opt"],
                      [ROOT / "lib" / "gos.lib"])
+    rt_div = run_sim("div_rt", DIV_RT_SOURCE, [],
+                     [ROOT / "lib" / "gos.lib"])
     if rt_mul is None:
         print("skip simulated runtime checks (lib/sim6502.lib missing)")
     else:
@@ -308,6 +350,7 @@ def main():
         checks.append(("frame-removed wrappers and ignored arguments runtime results",
                        rt_wrap))
         checks.append(("local helper and pointer store runtime results", rt_loc))
+        checks.append(("constant division and modulo runtime results", rt_div))
 
     fails = 0
     for name, ok in checks:
