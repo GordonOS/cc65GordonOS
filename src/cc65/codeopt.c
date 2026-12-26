@@ -158,11 +158,13 @@ OPTFUNCDEF ( OptDeadCode,                100 );
 OPTFUNCDEF ( OptDeadJumps,               100 );
 OPTFUNCDEF ( OptDecouple,                100 );
 OPTFUNCDEF ( OptDupLoads,                  0 );
+OPTFUNCDEF ( OptGosDeadBlocks,           100 );
 OPTFUNCDEF ( OptGosFrameOpt,             100 );
 OPTFUNCDEF ( OptGosLocalHelpers,         100 );
 OPTFUNCDEF ( OptGosPointerStore,         100 );
 OPTFUNCDEF ( OptGosPeephole,             100 );
 OPTFUNCDEF ( OptGosStackReload,         100 );
+OPTFUNCDEF ( OptGosTailReturn,          100 );
 OPTFUNCDEF ( OptGotoSPAdj,                 0 );
 OPTFUNCDEF ( OptIndLoads1,                 0 );
 OPTFUNCDEF ( OptIndLoads2,                 0 );
@@ -303,11 +305,13 @@ static OptFunc* OptFuncs[] = {
     &DOptDeadJumps,
     &DOptDecouple,
     &DOptDupLoads,
+    &DOptGosDeadBlocks,
     &DOptGosFrameOpt,
     &DOptGosLocalHelpers,
     &DOptGosPointerStore,
     &DOptGosPeephole,
     &DOptGosStackReload,
+    &DOptGosTailReturn,
     &DOptGotoSPAdj,
     &DOptIndLoads1,
     &DOptIndLoads2,
@@ -1073,6 +1077,14 @@ static unsigned RunOptGroup7 (CodeSeg* S)
                 Changes += RunOptFunc (S, &DOptDeadCode, 1);
             }
         }
+        C = RunOptFunc (S, &DOptGosTailReturn, 1);
+        if (C) {
+            Changes += C;
+            C = RunOptFunc (S, &DOptDeadCode, 1);
+            Changes += C;
+        }
+        C = RunOptFunc (S, &DOptGosDeadBlocks, 1);
+        Changes += C;
     }
 
     /* Return the number of changes */

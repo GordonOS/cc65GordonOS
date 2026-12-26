@@ -15,9 +15,17 @@ SOURCE = """\
 static unsigned char dead_buf[64];
 static const char dead_str[] = "never referenced";
 static unsigned int used_data = 7;
+static unsigned int dead_func (unsigned int x)
+{
+    return x * 37u + 11u;
+}
+static unsigned int used_func (unsigned int x)
+{
+    return x + 1u;
+}
 int main (void)
 {
-    printf ("wp %u\\n", used_data);
+    printf ("wp %u\\n", used_data + used_func (2));
     return 0;
 }
 """
@@ -46,6 +54,9 @@ def main():
          "_dead_buf" not in whole and "_dead_str" not in whole),
         ("whole-program keeps referenced static data", "_used_data" in whole),
         ("whole-program keeps main", "_main" in whole),
+        ("dead static function is not emitted",
+         "_dead_func" not in default and "_dead_func" not in whole),
+        ("used static function is kept", "_used_func" in whole),
     ]
     for name, ok in checks:
         print(("ok   " if ok else "FAIL ") + name)

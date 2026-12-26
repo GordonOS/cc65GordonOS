@@ -48,6 +48,17 @@ unsigned OptGosFrameOpt (struct CodeSeg* S);
 ** `jmp incspN` / turn the exit into `rts` or the remaining argument pop.
 */
 
+unsigned OptGosDeadBlocks (struct CodeSeg* S);
+/* GordonOS fork: remove basic blocks unreachable from the function entry
+** (after branch folding or other CFG changes).
+*/
+
+unsigned OptGosTailReturn (struct CodeSeg* S);
+/* GordonOS fork: turn `jsr target; jmp incspN` at a function exit into a
+** tail jump after popping the frame with addysp, when no other body push
+** helper exists (so the target cannot need stack arguments).
+*/
+
 void GosKnownCallOutputs (const struct CodeEntry* E,
                           RegContents* Out,
                           const RegContents* In);

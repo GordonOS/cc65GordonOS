@@ -24,6 +24,7 @@
 #include "codeseg.h"
 #include "coptgos.h"
 #include "reginfo.h"
+#include "opcodes.h"
 
 
 
@@ -394,7 +395,8 @@ static int GosFramePushSize (const char* Arg)
          Arg[5] >= '0' && Arg[5] <= '2')) {
         return 1;
     }
-    if (strcmp (Arg, "pushax") == 0 || strcmp (Arg, "pusha0") == 0 ||
+    if (strcmp (Arg, "push0") == 0 ||
+        strcmp (Arg, "pushax") == 0 || strcmp (Arg, "pusha0") == 0 ||
         strcmp (Arg, "pushaFF") == 0 ||
         strcmp (Arg, "pushw") == 0 || strcmp (Arg, "pushwysp") == 0 ||
         strcmp (Arg, "pushw0sp") == 0 ||
@@ -407,6 +409,38 @@ static int GosFramePushSize (const char* Arg)
         return 4;
     }
     return 0;
+}
+
+
+
+static unsigned GosFramePushRegs (const char* Arg)
+/* Registers whose value at body entry can differ depending on whether the
+** prologue push helper ran. pusha/pushax preserve A and X but leave Y=0;
+** pusha0 also clears X; constant/word pushes set more registers. Returning
+** the conservative set lets OptGosFrameOpt refuse when the body reads one
+** of those incoming values (for example `tya` introduced by the peephole
+** from the push's Y=0 side effect).
+*/
+{
+    if (strcmp (Arg, "pusha") == 0 || strcmp (Arg, "pushax") == 0) {
+        return REG_Y;
+    }
+    if (strcmp (Arg, "pusha0") == 0) {
+        return REG_X | REG_Y;
+    }
+    if (strcmp (Arg, "pushaFF") == 0) {
+        return REG_X | REG_Y;
+    }
+    if (strcmp (Arg, "push0") == 0 ||
+        (strlen (Arg) == 5 && strncmp (Arg, "push", 4) == 0 &&
+         Arg[4] >= '1' && Arg[4] <= '7')) {
+        return REG_A | REG_X | REG_Y;
+    }
+    if (strlen (Arg) == 6 && strncmp (Arg, "pushc", 5) == 0 &&
+        Arg[5] >= '0' && Arg[5] <= '2') {
+        return REG_A | REG_Y;
+    }
+    return REG_A | REG_X | REG_Y;
 }
 
 
@@ -427,6 +461,143 @@ static int GosIsStackHelper (const char* Arg)
         }
     }
     return 0;
+}
+
+
+
+
+
+
+
+unsigned OptGosDeadBlocks (CodeSeg* S)
+/* Remove entries that are not reachable from the function entry following
+** branches, jumps and fallthrough. Labels on removed entries are dropped by
+** CS_DelEntry; unreachable blocks can appear after branch folding. */
+{
+    unsigned Count = CS_GetEntryCount (S);
+    unsigned char* Seen;
+    unsigned* Todo;
+    unsigned SP = 0;
+    unsigned I;
+    unsigned Changes = 0;
+
+    if (Count == 0) {
+        return 0;
+    }
+    Seen = xmalloc (Count * sizeof (*Seen));
+    Todo = xmalloc (Count * sizeof (*Todo));
+    memset (Seen, 0, Count * sizeof (*Seen));
+    Seen[0] = 1;
+    Todo[SP++] = 0;
+    while (SP > 0) {
+        CodeEntry* E;
+        I = Todo[--SP];
+        E = CS_GetEntry (S, I);
+        if ((E->Info & OF_RET) != 0) {
+            continue;
+        }
+        if ((E->Info & OF_BRA) != 0) {
+            if (E->JumpTo != 0 && E->JumpTo->Owner != 0) {
+                unsigned T = CS_GetEntryIndex (S, E->JumpTo->Owner);
+                if (T < Count && !Seen[T]) {
+                    Seen[T] = 1;
+                    Todo[SP++] = T;
+                }
+            }
+        }
+        if (!(E->Info & OF_DEAD) && I + 1 < Count && !Seen[I + 1]) {
+            Seen[I + 1] = 1;
+            Todo[SP++] = I + 1;
+        }
+    }
+    for (I = Count; I-- > 0; ) {
+        if (!Seen[I]) {
+            CS_DelEntry (S, I);
+            ++Changes;
+        }
+    }
+    xfree (Todo);
+    xfree (Seen);
+    if (Changes) {
+        CS_GenRegInfo (S);
+    }
+    return Changes;
+}
+
+
+
+unsigned OptGosTailReturn (CodeSeg* S)
+/* Tail-return cleanup for a function whose body uses no stack-push helpers:
+**   jsr target
+**   jmp incspN
+** becomes
+**   ldy #N; jsr addysp; jmp target
+** so the target returns directly to the caller. Targets with stack
+** arguments always require a push helper in the body, so those functions
+** are skipped conservatively.
+*/
+{
+    unsigned Count = CS_GetEntryCount (S);
+    unsigned PrologueEnd = 0;
+    unsigned PrologueBytes = 0;
+    unsigned I;
+    unsigned Changes = 0;
+
+    if (Count < 2) {
+        return 0;
+    }
+    while (PrologueEnd < Count) {
+        CodeEntry* E = CS_GetEntry (S, PrologueEnd);
+        int Size;
+        if (E->OPC == OP65_JSR && E->Arg != 0 &&
+            (Size = GosFramePushSize (E->Arg)) != 0) {
+            PrologueBytes += (unsigned) Size;
+            ++PrologueEnd;
+        } else {
+            break;
+        }
+    }
+    for (I = PrologueEnd; I < Count; ++I) {
+        CodeEntry* E = CS_GetEntry (S, I);
+        if (E->OPC == OP65_JSR && E->Arg != 0 &&
+            (strncmp (E->Arg, "push", 4) == 0 ||
+             strncmp (E->Arg, "decsp", 5) == 0 ||
+             strncmp (E->Arg, "subysp", 6) == 0 ||
+             strncmp (E->Arg, "addysp", 6) == 0 ||
+             strncmp (E->Arg, "incsp", 5) == 0)) {
+            return 0;
+        }
+    }
+
+    /* Walk backwards so replacements do not invalidate earlier indices. */
+    for (I = Count; I-- > 1; ) {
+        CodeEntry* E = CS_GetEntry (S, I - 1);
+        CodeEntry* N = CS_GetEntry (S, I);
+        unsigned NBytes;
+        char Arg[8];
+        if (E->OPC != OP65_JSR || E->Arg == 0 || E->Arg[0] != '_' ||
+            N->OPC != OP65_JMP || CE_HasLabel (N) || N->Arg == 0 ||
+            sscanf (N->Arg, "incsp%u", &NBytes) != 1 ||
+            NBytes == 0 || NBytes > 255 ||
+            NBytes != PrologueBytes) {
+            continue;
+        }
+        sprintf (Arg, "$%02X", NBytes);
+        CodeEntry* X0 = NewCodeEntry (OP65_LDY, AM65_IMM, Arg, 0, E->LI);
+        CodeEntry* X1 = NewCodeEntry (OP65_JSR, AM65_ABS, "addysp", 0, E->LI);
+        CodeEntry* X2 = NewCodeEntry (OP65_JMP, AM65_ABS, E->Arg,
+                                      E->JumpTo, E->LI);
+        CS_MoveLabels (S, E, X0);
+        CS_InsertEntry (S, X2, I - 1);
+        CS_InsertEntry (S, X1, I - 1);
+        CS_InsertEntry (S, X0, I - 1);
+        CS_DelEntries (S, I + 2, 2);
+        ++Changes;
+    }
+    if (Changes) {
+        CS_GenRegInfo (S);
+    }
+    return Changes;
 }
 
 
@@ -470,6 +641,36 @@ unsigned OptGosFrameOpt (CodeSeg* S)
         return 0;
     }
 
+    /* Removing the pushes changes any incoming register values the pushes
+    ** produce (notably Y=0 from pusha/pushax). If the body reads such a
+    ** value, either preserve it explicitly (only Y=0 from pusha/pushax is
+    ** cheap: one `ldy #0` replaces the whole prologue) or refuse. Incoming
+    ** flags are never reconstructed. */
+    int NeedY0 = 0;
+    {
+        unsigned Changed = 0;
+        unsigned K;
+        for (K = 0; K < PushCount; ++K) {
+            Changed |= GosFramePushRegs (CS_GetEntry (S, K)->Arg);
+        }
+        if (LoadFlagsUsed (S, PushCount)) {
+            return 0;
+        }
+        if ((GetRegInfo (S, PushCount, Changed) & Changed) != 0) {
+            if (Changed != REG_Y || CE_HasLabel (CS_GetEntry (S, PushCount))) {
+                return 0;
+            }
+            for (K = 0; K < PushCount; ++K) {
+                const char* Arg = CS_GetEntry (S, K)->Arg;
+                if (strcmp (Arg, "pusha") != 0 &&
+                    strcmp (Arg, "pushax") != 0) {
+                    return 0;
+                }
+            }
+            NeedY0 = 1;
+        }
+    }
+
     for (; I < Count; ++I) {
         CodeEntry* E = CS_GetEntry (S, I);
         if (E->Arg != 0 && strstr (E->Arg, "c_sp") != 0) {
@@ -503,6 +704,11 @@ unsigned OptGosFrameOpt (CodeSeg* S)
 
     /* Remove the unused prologue pushes, then rewrite every exit. */
     CS_DelEntries (S, 0, PushCount);
+    if (NeedY0) {
+        CodeEntry* Y0 = NewCodeEntry (OP65_LDY, AM65_IMM, "$00", 0,
+                                      CS_GetEntry (S, 0)->LI);
+        CS_InsertEntry (S, Y0, 0);
+    }
 
     Count = CS_GetEntryCount (S);
     I = 0;
@@ -557,6 +763,246 @@ unsigned OptGosPeephole (CodeSeg* S)
     while (I < CS_GetEntryCount (S)) {
         CodeEntry* E0 = CS_GetEntry (S, I);
         CodeEntry* E1 = (I + 1 < CS_GetEntryCount (S)) ? CS_GetEntry (S, I + 1) : 0;
+
+        /* Conservative basic-block dataflow for stack-local stores:
+        **
+        ** 1. sta (c_sp),y; ...; lda (c_sp),y  (same offset, A untouched,
+        **    no other stack access/call/branch/store between) -> the load
+        **    resolves to the value already in A (or ora #$00 for flags).
+        ** 2. sta (c_sp),y; ...; sta (c_sp),y  (same offset, no read of the
+        **    slot between, no call/branch) -> the first store is dead.
+        **
+        ** The scan stops at labels, branches, calls and any other stack
+        ** access, so branch joins/flags escaping the block are never
+        ** affected. Stack slots are accessed only through known Y offsets.
+        */
+        if (E0->OPC == OP65_STA && E0->AM == AM65_ZP_INDY &&
+            E0->Arg != 0 && strcmp (E0->Arg, "c_sp") == 0 &&
+            E0->RI != 0 && RegValIsKnown (E0->RI->In.RegY)) {
+            int Off = E0->RI->In.RegY;
+            unsigned J = I + 1;
+            unsigned Count = CS_GetEntryCount (S);
+            while (J < Count) {
+                CodeEntry* E = CS_GetEntry (S, J);
+                if (CE_HasLabel (E) || (E->Info & (OF_BRA | OF_RET)) ||
+                    E->OPC == OP65_JSR) {
+                    break;
+                }
+                /* A store to the same stack slot before any read makes the
+                ** original store dead (the store does not change A/flags). */
+                if (E->OPC == OP65_STA && E->AM == AM65_ZP_INDY &&
+                    E->Arg != 0 && strcmp (E->Arg, "c_sp") == 0 &&
+                    E->RI != 0 && RegValIsKnown (E->RI->In.RegY)) {
+                    if (E->RI->In.RegY == Off && !CE_HasLabel (E0)) {
+                        CS_DelEntry (S, I);
+                        ++Changes;
+                        CS_GenRegInfo (S);
+                        I = 0;
+                        continue;
+                    }
+                    ++J;
+                    continue;
+                }
+                if ((E->Use | E->Chg) & (SLV_TOP | SLV_IND | REG_SP)) {
+                    break;
+                }
+                if (E->OPC == OP65_LDA && E->AM == AM65_ZP_INDY &&
+                    E->Arg != 0 && strcmp (E->Arg, "c_sp") == 0 &&
+                    E->RI != 0 && RegValIsKnown (E->RI->In.RegY) &&
+                    E->RI->In.RegY == Off) {
+                    /* The load is redundant: A still holds the stored byte
+                    ** if nothing between changed A. */
+                    if (!LoadFlagsUsed (S, J + 1)) {
+                        CS_DelEntry (S, J);
+                    } else {
+                        CodeEntry* X = NewCodeEntry (OP65_ORA, AM65_IMM,
+                                                     "$00", 0, E->LI);
+                        CS_InsertEntry (S, X, J);
+                        CS_DelEntry (S, J + 1);
+                    }
+                    ++Changes;
+                    CS_GenRegInfo (S);
+                    I = 0;
+                    continue;
+                }
+                if (E->Chg & REG_A) {
+                    break;
+                }
+                if (E->Info & OF_STORE) {
+                    break;
+                }
+                ++J;
+            }
+        }
+
+        /* The same store/load forwarding for zero-page temporaries. */
+        if (E0->OPC == OP65_STA && E0->AM == AM65_ZP &&
+            E0->Arg != 0) {
+            unsigned J = I + 1;
+            unsigned Count = CS_GetEntryCount (S);
+            while (J < Count) {
+                CodeEntry* E = CS_GetEntry (S, J);
+                if (CE_HasLabel (E) || (E->Info & (OF_BRA | OF_RET)) ||
+                    E->OPC == OP65_JSR) {
+                    break;
+                }
+                if (E->OPC == OP65_LDA && E->AM == AM65_ZP &&
+                    E->Arg != 0 && strcmp (E->Arg, E0->Arg) == 0) {
+                    if (!LoadFlagsUsed (S, J + 1)) {
+                        CS_DelEntry (S, J);
+                    } else {
+                        CodeEntry* X = NewCodeEntry (OP65_ORA, AM65_IMM,
+                                                     "$00", 0, E->LI);
+                        CS_InsertEntry (S, X, J);
+                        CS_DelEntry (S, J + 1);
+                    }
+                    ++Changes;
+                    CS_GenRegInfo (S);
+                    I = 0;
+                    continue;
+                }
+                if ((E->Use | E->Chg) & (SLV_TOP | SLV_IND | REG_SP)) {
+                    break;
+                }
+                if (E->Chg & REG_A) {
+                    break;
+                }
+                if (E->Info & OF_STORE) {
+                    break;
+                }
+                ++J;
+            }
+        }
+
+        /* Branch folding from the CFG-aware register/flag tracking. RegInfo
+        ** merges predecessors at labels, so a branch whose Z/N/C/V flags are
+        ** known identically on every path can be folded across block joins.
+        */
+        if (E0->OPC != OP65_INVALID && (E0->Info & OF_CBRA) != 0 &&
+            E0->JumpTo != 0 && E0->RI != 0) {
+            unsigned short PF = E0->RI->In.PFlags;
+            int ZKnown = PStatesAreKnown (PF, PSTATE_Z);
+            int ZVal = ZKnown ? PStatesAreSet (PF, PSTATE_Z) : 0;
+            int NKnown = PStatesAreKnown (PF, PSTATE_N);
+            int NVal = NKnown ? PStatesAreSet (PF, PSTATE_N) : 0;
+            int CKnown = PStatesAreKnown (PF, PSTATE_C);
+            int CVal = CKnown ? PStatesAreSet (PF, PSTATE_C) : 0;
+            int VKnown = PStatesAreKnown (PF, PSTATE_V);
+            int VVal = VKnown ? PStatesAreSet (PF, PSTATE_V) : 0;
+            if (ZKnown || NKnown || CKnown || VKnown) {
+                bc_t BC = GetBranchCond (E0->OPC);
+                int Known = 1;
+                int Taken = 0;
+                switch (BC) {
+                    case BC_EQ: if (ZKnown) Taken = ZVal; else Known = 0; break;
+                    case BC_NE: if (ZKnown) Taken = !ZVal; else Known = 0; break;
+                    case BC_MI: if (NKnown) Taken = NVal; else Known = 0; break;
+                    case BC_PL: if (NKnown) Taken = !NVal; else Known = 0; break;
+                    case BC_CC: if (CKnown) Taken = !CVal; else Known = 0; break;
+                    case BC_CS: if (CKnown) Taken = CVal; else Known = 0; break;
+                    case BC_VC: if (VKnown) Taken = !VVal; else Known = 0; break;
+                    case BC_VS: if (VKnown) Taken = VVal; else Known = 0; break;
+                    default: Known = 0; break;
+                }
+                if (Known) {
+                    if (Taken) {
+                        CE_ReplaceOPC (E0, OP65_JMP);
+                    } else {
+                        CS_DelEntry (S, I);
+                    }
+                    ++Changes;
+                    CS_GenRegInfo (S);
+                    I = 0;
+                    continue;
+                }
+            }
+        }
+
+        /* Branch folding when the tested flags are known from a preceding
+        ** instruction. The source may be separated by instructions that
+        ** preserve C/Z/N/V (stores, transfers), but not by labels, calls,
+        ** branches or other flag-changing instructions. */
+        if (E1 != 0 && (E1->Info & OF_CBRA) != 0 && E1->JumpTo != 0 &&
+            !CE_HasLabel (E1)) {
+            unsigned J = I + 1;
+            while (J > 0) {
+                CodeEntry* Src;
+                int ZKnown = 0, ZVal = 0;
+                int NKnown = 0, NVal = 0;
+                int CKnown = 0, CVal = 0;
+                int VKnown = 0, VVal = 0;
+                --J;
+                Src = CS_GetEntry (S, J);
+                if (Src->OPC == OP65_CLC) {
+                    CKnown = 1; CVal = 0;
+                } else if (Src->OPC == OP65_SEC) {
+                    CKnown = 1; CVal = 1;
+                } else if (Src->OPC == OP65_CLV) {
+                    VKnown = 1; VVal = 0;
+                } else if ((Src->OPC == OP65_LDA || Src->OPC == OP65_LDX ||
+                            Src->OPC == OP65_LDY) &&
+                           Src->AM == AM65_IMM && CE_IsConstImm (Src)) {
+                    unsigned V = (unsigned) Src->Num & 0xFF;
+                    ZKnown = 1; ZVal = (V == 0);
+                    NKnown = 1; NVal = (V & 0x80) != 0;
+                } else if ((Src->OPC == OP65_CMP || Src->OPC == OP65_CPX ||
+                            Src->OPC == OP65_CPY) &&
+                           Src->AM == AM65_IMM && CE_IsConstImm (Src) &&
+                           Src->RI != 0 && !CE_HasLabel (Src)) {
+                    int Reg = -1;
+                    if (Src->OPC == OP65_CMP &&
+                        RegValIsKnown (Src->RI->In.RegA)) {
+                        Reg = Src->RI->In.RegA;
+                    } else if (Src->OPC == OP65_CPX &&
+                               RegValIsKnown (Src->RI->In.RegX)) {
+                        Reg = Src->RI->In.RegX;
+                    } else if (Src->OPC == OP65_CPY &&
+                               RegValIsKnown (Src->RI->In.RegY)) {
+                        Reg = Src->RI->In.RegY;
+                    }
+                    if (Reg >= 0) {
+                        unsigned Imm = (unsigned) Src->Num & 0xFF;
+                        unsigned R = ((unsigned) Reg - Imm) & 0xFF;
+                        ZKnown = 1; ZVal = (R == 0);
+                        NKnown = 1; NVal = (R & 0x80) != 0;
+                        CKnown = 1; CVal = ((unsigned) Reg >= Imm);
+                    }
+                }
+                if (ZKnown || NKnown || CKnown || VKnown) {
+                    bc_t BC = GetBranchCond (E1->OPC);
+                    int Known = 1;
+                    int Taken = 0;
+                    switch (BC) {
+                        case BC_EQ: if (ZKnown) Taken = ZVal; else Known = 0; break;
+                        case BC_NE: if (ZKnown) Taken = !ZVal; else Known = 0; break;
+                        case BC_MI: if (NKnown) Taken = NVal; else Known = 0; break;
+                        case BC_PL: if (NKnown) Taken = !NVal; else Known = 0; break;
+                        case BC_CC: if (CKnown) Taken = !CVal; else Known = 0; break;
+                        case BC_CS: if (CKnown) Taken = CVal; else Known = 0; break;
+                        case BC_VC: if (VKnown) Taken = !VVal; else Known = 0; break;
+                        case BC_VS: if (VKnown) Taken = VVal; else Known = 0; break;
+                        default: Known = 0; break;
+                    }
+                    if (Known) {
+                        if (Taken) {
+                            CE_ReplaceOPC (E1, OP65_JMP);
+                        } else {
+                            CS_DelEntry (S, I + 1);
+                        }
+                        ++Changes;
+                        CS_GenRegInfo (S);
+                        I = 0;
+                        goto NextPeepholeIter;
+                    }
+                }
+                if ((Src->Info & (OF_BRA | OF_RET)) != 0 ||
+                    Src->OPC == OP65_JSR ||
+                    (Src->Chg & PSTATE_CZVN) != 0 ||
+                    CE_HasLabel (Src)) {
+                    break;
+                }
+            }
+        }
 
         /* ldx #0; lda #imm; jsr pushax -> lda #imm; jsr pusha0.  The
         ** pusha0 entry sets X=0 inside the same helper object, so the site
@@ -680,6 +1126,7 @@ unsigned OptGosPeephole (CodeSeg* S)
             }
         }
 
+NextPeepholeIter:
         ++I;
     }
 

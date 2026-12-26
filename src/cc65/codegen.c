@@ -2878,7 +2878,16 @@ static int GosMulConst (unsigned flags, unsigned Val)
     int      Prev;
     int      I;
 
-    if (Val < 11 || Val > 255) {
+    if (Val < 11 || Val > 0xFFFFU) {
+        return 0;
+    }
+    if (Val > 255U &&
+        ((flags & CF_TYPEMASK) != CF_INT || (flags & CF_FORCECHAR) != 0)) {
+        return 0;
+    }
+    if (Val > 32767U && (flags & CF_UNSIGNED) == 0) {
+        /* Signed positive int constants cannot exceed 32767; a larger
+        ** unsigned-cast value here is a negative signed constant. */
         return 0;
     }
 
@@ -2901,6 +2910,18 @@ static int GosMulConst (unsigned flags, unsigned Val)
             X >>= 1;
         }
         ++Bit;
+    }
+
+    /* The generated sequence assumes the top NAF digit is +1 and builds
+    ** down from it; for 16-bit constants a carry digit at bit 16 (e.g.
+    ** 0xAC00 = 0x10000 - 0x5400) is not representable that way without a
+    ** sign correction, so leave those constants to the generic multiply. */
+    if (Val > 255U) {
+        for (I = 0; I < Count; ++I) {
+            if (Pos[I] >= 16) {
+                return 0;
+            }
+        }
     }
 
     /* Keep the generated sequence compact. */
@@ -2941,6 +2962,111 @@ static int GosMulConst (unsigned flags, unsigned Val)
     return 1;
 }
 
+
+
+
+
+static int GosMulConstLong (unsigned flags, unsigned long Val)
+/* GordonOS fork: multiply the 32-bit value in EAX by a positive constant
+** using a signed power-of-two (NAF) shift/add/subtract sequence. The
+** original operand is kept in ptr1/ptr2 while the accumulator is built.
+*/
+{
+    unsigned Pos[32];
+    int      Sign[32];
+    int      Count = 0;
+    unsigned long X = Val;
+    int      Bit = 0;
+    int      Prev;
+    int      I;
+
+    if (Val < 2 || ((flags & CF_UNSIGNED) == 0 && Val > 0x7FFFFFFFUL)) {
+        return 0;
+    }
+
+    while (X != 0) {
+        if (X & 1) {
+            int D = ((X & 3) == 3) ? -1 : 1;
+            if (Count >= (int)(sizeof (Pos) / sizeof (Pos[0]))) {
+                return 0;
+            }
+            Pos[Count] = (unsigned) Bit;
+            Sign[Count] = D;
+            ++Count;
+            if (D > 0) {
+                X = (X - 1) >> 1;
+            } else {
+                X = (X + 1) >> 1;
+            }
+        } else {
+            X >>= 1;
+        }
+        ++Bit;
+    }
+
+    if (Count < 2 || Count > 7) {
+        return 0;
+    }
+    /* The sequence starts from the top digit with +1; a digit at bit 32 is
+    ** a 2^32 carry, not representable without a sign correction. */
+    for (I = 0; I < Count; ++I) {
+        if (Pos[I] >= 32) {
+            return 0;
+        }
+    }
+
+    /* Save EAX = original operand in ptr1 (low word) and ptr2 (high word),
+    ** restoring A so EAX still holds the value before the first shift. */
+    AddCodeLine ("sta ptr1");
+    AddCodeLine ("stx ptr1+1");
+    AddCodeLine ("lda sreg");
+    AddCodeLine ("sta ptr2");
+    AddCodeLine ("lda sreg+1");
+    AddCodeLine ("sta ptr2+1");
+    AddCodeLine ("lda ptr1");
+
+    Prev = (int) Pos[Count - 1];
+    for (I = Count - 2; I >= 0; --I) {
+        int Shift = Prev - (int) Pos[I];
+        if (Shift > 0) {
+            g_asl (flags, (unsigned long) Shift);
+        }
+        if (Sign[I] > 0) {
+            AddCodeLine ("clc");
+            AddCodeLine ("adc ptr1");
+            AddCodeLine ("pha");
+            AddCodeLine ("txa");
+            AddCodeLine ("adc ptr1+1");
+            AddCodeLine ("tax");
+            AddCodeLine ("lda sreg");
+            AddCodeLine ("adc ptr2");
+            AddCodeLine ("sta sreg");
+            AddCodeLine ("lda sreg+1");
+            AddCodeLine ("adc ptr2+1");
+            AddCodeLine ("sta sreg+1");
+            AddCodeLine ("pla");
+        } else {
+            AddCodeLine ("sec");
+            AddCodeLine ("sbc ptr1");
+            AddCodeLine ("pha");
+            AddCodeLine ("txa");
+            AddCodeLine ("sbc ptr1+1");
+            AddCodeLine ("tax");
+            AddCodeLine ("lda sreg");
+            AddCodeLine ("sbc ptr2");
+            AddCodeLine ("sta sreg");
+            AddCodeLine ("lda sreg+1");
+            AddCodeLine ("sbc ptr2+1");
+            AddCodeLine ("sta sreg+1");
+            AddCodeLine ("pla");
+        }
+        Prev = (int) Pos[I];
+    }
+    if (Prev > 0) {
+        g_asl (flags, (unsigned long) Prev);
+    }
+    return 1;
+}
 
 
 void g_mul (unsigned flags, unsigned long val)
@@ -2990,6 +3116,12 @@ void g_mul (unsigned flags, unsigned long val)
         (flags & CF_FORCECHAR) == 0 &&
         ((flags & CF_TYPEMASK) == CF_CHAR || (flags & CF_TYPEMASK) == CF_INT) &&
         GosMulConst (flags, (unsigned) val)) {
+        return;
+    }
+    if ((flags & CF_CONST) && IS_Get (&GosPeephole) &&
+        (flags & CF_FORCECHAR) == 0 &&
+        (flags & CF_TYPEMASK) == CF_LONG &&
+        GosMulConstLong (flags, val)) {
         return;
     }
 
@@ -3111,7 +3243,7 @@ static int GosMulConstOk (unsigned Val, int MaxCount)
     if (PowerOf2 (Val) >= 0) {
         return 1;
     }
-    if (Val > 255) {
+    if (Val > 0xFFFFU) {
         return 0;
     }
     while (X != 0) {
@@ -3183,10 +3315,7 @@ static int GosDivConst (unsigned Flags, unsigned long Val, int IsMod)
                 unsigned D = (unsigned) Val;
                 unsigned Q = 256U / D;
                 unsigned R = 256U % D;
-                int SimpleR = (R == 1 || R == 2 || R == 3 || R == 4 ||
-                               R == 5 || R == 6 || R == 8 || R == 9 ||
-                               R == 10 || R == 16 || R == 32 || R == 64 ||
-                               R == 128);
+                int SimpleR = (R == 0) || GosMulConstOk (R, 4);
                 if (IsMod && SimpleR) {
                     /* 256 = Q*d + R: n % d = (R*H + L) % d.  AX is H; add
                     ** L to form t = R*H+L, then one remainder-only 8-bit

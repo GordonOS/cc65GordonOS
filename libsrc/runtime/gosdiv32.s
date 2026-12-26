@@ -3,7 +3,8 @@
 ;
 ; Shared 32-bit/8-bit byte-wise division core.  Input EAX = dividend,
 ; ptr4 = divisor; returns tmp1..tmp4 = quotient bytes (low..high),
-; A = remainder.
+; A = remainder.  Leading zero dividend bytes are skipped, so values
+; that fit 8/16/24 bits avoid the corresponding division steps.
 ;
         .export         gos_div32core
         .import         gos_div8
@@ -21,28 +22,58 @@
         sta     tmp4
 
         lda     tmp4
+        beq     @Zero4
         sta     ptr1
         lda     #$00
         jsr     gos_div8
         ldy     ptr1
         sty     tmp4
-
-        ldy     tmp3
+        ; Fall through: remainder is in A, process lower bytes.
+@Proc3: ldy     tmp3
         sty     ptr1
         jsr     gos_div8
         ldy     ptr1
         sty     tmp3
-
-        ldy     tmp2
+@Proc2: ldy     tmp2
         sty     ptr1
         jsr     gos_div8
         ldy     ptr1
         sty     tmp2
-
-        ldy     tmp1
+@Proc1: ldy     tmp1
         sty     ptr1
         jsr     gos_div8
         ldy     ptr1
         sty     tmp1
+        rts
+
+@Zero4: sta     tmp4            ; A = 0, quotient high byte = 0
+        lda     tmp3
+        beq     @Zero3
+        sta     ptr1
+        lda     #$00
+        jsr     gos_div8
+        ldy     ptr1
+        sty     tmp3
+        jmp     @Proc2
+@Zero3: sta     tmp3
+        lda     tmp2
+        beq     @Zero2
+        sta     ptr1
+        lda     #$00
+        jsr     gos_div8
+        ldy     ptr1
+        sty     tmp2
+        jmp     @Proc1
+@Zero2: sta     tmp2
+        lda     tmp1
+        beq     @Zero1
+        sta     ptr1
+        lda     #$00
+        jsr     gos_div8
+        ldy     ptr1
+        sty     tmp1
+        rts
+@Zero1: sta     tmp1
+        lda     #$00
         rts
 .endproc

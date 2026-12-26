@@ -147,6 +147,21 @@ GordonOS modifications
     fallthrough path (src/cc65/coptcmp.c), and the pusha0 peephole now avoids
     labelled pushax entries (src/cc65/coptgos.c). Hooked check-fuzz.py into
     test/gos/Makefile.
+  - Added Phase 2 optimiser work: 16-bit constant multiply NAF strength
+    reduction (src/cc65/codegen.c), conservative basic-block stack/ZP
+    store-load and dead stack-store peepholes and frame-prologue side-effect
+    safe-guard (src/cc65/coptgos.c), and leading-zero byte skip in
+    libsrc/runtime/gosdiv32.s; added 32-bit constant multiply NAF
+    (GosMulConstLong up to 7 NAF digits), fixed AdjustStackOffset label
+    placement on inserted Y loads and flag preservation around Y reloads;
+    added branch folding after known flag-setting instructions (including
+    across flag-preserving instructions and CFG-known flag states),
+    unreachable-block elimination, and tail-return cleanup (jsr+incsp exit to
+    addysp+tail jmp); fixed stack/ZP store-load forwarding deleting a
+    following instruction when replacing a load with ora #$00; extended
+    test/gos/check-peephole.py and fixed fuzz seeds 2009/3044/4044/10047 as
+    regressions, plus check-whole-program coverage of unused static function
+    elimination.
   - Deleted or removed upstream files as listed in the git history.
 
   Initial visible-fork notice commit:

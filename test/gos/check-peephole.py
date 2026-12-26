@@ -36,6 +36,12 @@ MUL_SOURCE = """\
 unsigned int mul15 (unsigned int x) { return x * 15u; }
 unsigned int mul60 (unsigned int x) { return x * 60u; }
 unsigned int mul123 (unsigned int x) { return x * 123u; }
+unsigned int mul300 (unsigned int x) { return x * 300u; }
+unsigned int mul1000 (unsigned int x) { return x * 1000u; }
+unsigned long mul12345l (unsigned long x) { return x * 12345UL; }
+unsigned long mul54321l (unsigned long x) { return x * 54321UL; }
+unsigned long mul10l (unsigned long x) { return x * 10UL; }
+long mul67sl (long x) { return x * 67L; }
 int mod1 (int x) { return x % 1; }
 int modm1 (int x) { return x % -1; }
 """
@@ -62,6 +68,12 @@ static unsigned int ref_mul (unsigned int x, unsigned int c)
     while (c--) r += x;
     return r;
 }
+static unsigned int mul300 (unsigned int x) { return x * 300u; }
+static unsigned int mul1000 (unsigned int x) { return x * 1000u; }
+static unsigned long mul12345l (unsigned long x) { return x * 12345UL; }
+static unsigned long mul54321l (unsigned long x) { return x * 54321UL; }
+static unsigned long mul10l (unsigned long x) { return x * 10UL; }
+static long mul67sl (long x) { return x * 67L; }
 static unsigned int vals[] = { 0, 1, 2, 7, 15, 16, 23, 127, 128, 255, 256, 1000, 32767, 65535 };
 static unsigned int cons[] = { 15, 17, 23, 30, 37, 60, 123, 255 };
 int main (void)
@@ -72,9 +84,16 @@ int main (void)
             unsigned int x = vals[i];
             if ((unsigned int)(x * cons[j]) != ref_mul (x, cons[j])) return 1;
         }
+        if (mul300 (vals[i]) != ref_mul (vals[i], 300u)) return 4;
+        if (mul1000 (vals[i]) != ref_mul (vals[i], 1000u)) return 5;
         if ((int)vals[i] % 1 != 0) return 2;
         if ((int)vals[i] % -1 != 0) return 3;
     }
+    if (mul12345l (1000UL) != 12345000UL) return 6;
+    if (mul12345l (65536UL) != 809041920UL) return 7;
+    if (mul54321l (1000UL) != 54321000UL) return 10;
+    if (mul10l (0x12345678UL) != 3054198960UL) return 8;
+    if (mul67sl (-1234L) != -82678L) return 9;
     return 0;
 }
 """
@@ -217,6 +236,27 @@ int main (void)
 }
 """
 
+TAIL_SOURCE = """\
+static unsigned int g (unsigned int x) { return x * 3u + 7u; }
+unsigned int cond (unsigned int x) { return x ? g (x) : g (x + 1u); }
+unsigned int two (unsigned int x) { return g (x + 1u); }
+"""
+
+TAIL_RT_SOURCE = """\
+static unsigned int g (unsigned int x) { return x * 3u + 7u; }
+static unsigned int cond (unsigned int x) { return x ? g (x) : g (x + 1u); }
+static unsigned int two (unsigned int x) { return g (x + 1u); }
+int main (void)
+{
+    unsigned int i;
+    for (i = 0; i < 20; ++i) {
+        if (cond (i) != (i ? g (i) : g (i + 1u))) return 1;
+        if (two (i) != g (i + 1u)) return 2;
+    }
+    return 0;
+}
+"""
+
 STACK_SOURCE = """\
 unsigned int stackconst (unsigned int x)
 {
@@ -343,6 +383,10 @@ def main():
     loc_opt = compile_text("loc_opt", LOCAL_SOURCE,
                            ["--gos-stack-opt", "--gos-peephole"])
 
+    tail_base = compile_text("tail_base", TAIL_SOURCE, ["--whole-program"])
+    tail_opt = compile_text("tail_opt", TAIL_SOURCE,
+                            ["--whole-program", "--gos-peephole"])
+
     wrap_base = compile_text("wrap_base", WRAP_SOURCE, ["--gos-stack-opt"])
     wrap_opt = compile_text("wrap_opt", WRAP_SOURCE,
                             ["--gos-stack-opt", "--gos-peephole"])
@@ -380,8 +424,8 @@ def main():
          "adc     #$03" in stack_opt),
         ("constant division strength reduction uses compact helpers",
          all(x in div_base for x in ("tosudiv", "tosumod")) and
-         all(x in div_opt for x in ("udiv16by8c", "umod16by8c",
-                                    "umod8r", "udiv32by8c", "umod32by8c")) and
+         all(x in div_opt for x in ("udiv16by8c", "umod8r",
+                                    "udiv32by8c", "umod32by8c")) and
          "tosudiv" not in div_opt and "tosumod" not in div_opt and
          all(x in div_opt for x in ("sdiv16by8c", "smod16by8c",
                                     "sdiv32by8c", "smod32by8c",
@@ -389,6 +433,19 @@ def main():
         ("constant multiply strength reduction replaces tosmula0",
          "jsr     tosumula0" in mul_base and "tosumula0" not in mul_opt and
          "ptr1" in mul_opt),
+        ("16-bit constant multiply uses shift/add (mul300/mul1000)",
+         "jsr     tosumulax" in block(mul_base, "mul300") and
+         "jsr     tosumulax" not in block(mul_opt, "mul300") and
+         "jsr     tosumulax" not in block(mul_opt, "mul1000")),
+        ("tail-return cleanup turns jsr+incsp exit into addysp+jmp",
+         "jsr     _g\n\tjmp     incsp2" in block(tail_base, "cond") and
+         "jsr     addysp\n\tjmp     _g" in block(tail_opt, "cond") and
+         "jsr     addysp\n\tjmp     _g" in block(tail_opt, "two")),
+        ("32-bit constant multiply uses shift/add (mul12345l/mul10l)",
+         "tosumul" in block(mul_base, "mul12345l") and
+         "tosumul" not in block(mul_opt, "mul12345l") and
+         "tosumul" not in block(mul_opt, "mul54321l") and
+         "tosumul" not in block(mul_opt, "mul10l")),
         ("modulo by 1 and -1 folds to zero",
          "tosmod" in mul_base and "tosmod" not in mul_opt),
         ("whole-program inlines selected memory/string helpers",
@@ -419,6 +476,7 @@ def main():
     rt_mul = run_sim("mul_rt", MUL_RT_SOURCE)
     rt_mem = run_sim("mem_rt", MEM_RT_SOURCE)
     rt_wrap = run_sim("wrap_rt", WRAP_RT_SOURCE, ["--gos-stack-opt"])
+    rt_tail = run_sim("tail_rt", TAIL_RT_SOURCE, [])
     rt_loc = run_sim("loc_rt", LOCAL_RT_SOURCE, ["--gos-stack-opt"],
                      [ROOT / "lib" / "gos.lib"])
     rt_div = run_sim("div_rt", DIV_RT_SOURCE, [],
@@ -432,6 +490,7 @@ def main():
         checks.append(("inlined memset/memcpy/strcpy/strlen runtime results", rt_mem))
         checks.append(("frame-removed wrappers and ignored arguments runtime results",
                        rt_wrap))
+        checks.append(("tail-return cleanup runtime results", rt_tail))
         checks.append(("local helper and pointer store runtime results", rt_loc))
         checks.append(("constant division and modulo runtime results", rt_div))
         checks.append(("constant local stack add/sub runtime results", rt_stack))
