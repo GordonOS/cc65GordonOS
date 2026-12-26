@@ -73,6 +73,7 @@ struct Segment {
     unsigned char       AddrSize;       /* Address size of segment */
     unsigned char       ReadOnly;       /* True for readonly segments (config) */
     unsigned char       Dumped;         /* Did we dump this segment? */
+    unsigned char       GCMarked;       /* GordonOS fork: reachable in GC? */
 };
 
 
@@ -153,6 +154,12 @@ void SegWrite (const char* TgtName, FILE* Tgt, Segment* S, SegWriteFunc F, void*
 
 unsigned SegmentCount (void);
 /* Return the total number of segments */
+
+Segment* SegmentByIndex (unsigned Index);
+/* GordonOS fork: return the segment with the given index, or 0 */
+
+void SegmentDeactivate (Segment* S);
+/* GordonOS fork: drop a segment's sections and size (dead-code removal) */
 
 void PrintSegmentMap (FILE* F);
 /* Print a segment map to the given file */

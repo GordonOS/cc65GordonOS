@@ -106,6 +106,7 @@ static Segment* NewSegment (unsigned Name, unsigned char AddrSize)
     S->AddrSize    = AddrSize;
     S->ReadOnly    = 0;
     S->Dumped      = 0;
+    S->GCMarked    = 0;
 
     /* Insert the segment into the segment list and assign the segment id */
     S->Id = CollCount (&SegmentList);
@@ -557,6 +558,27 @@ unsigned SegmentCount (void)
 /* Return the total number of segments */
 {
     return CollCount (&SegmentList);
+}
+
+
+
+Segment* SegmentByIndex (unsigned Index)
+/* GordonOS fork: return the segment with the given index, or 0 */
+{
+    if (Index >= CollCount (&SegmentList)) {
+        return 0;
+    }
+    return CollAtUnchecked (&SegmentList, Index);
+}
+
+
+
+void SegmentDeactivate (Segment* S)
+/* GordonOS fork: drop a segment's sections and size (dead-code removal) */
+{
+    CollDeleteAll (&S->Sections);
+    S->Size = 0;
+    S->Alignment = 1;
 }
 
 

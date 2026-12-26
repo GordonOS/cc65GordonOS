@@ -1703,22 +1703,81 @@ void CfgRead (void)
 
 
 
+static int SegNameMatchesBase (const char* Full, const char* Base)
+/* GordonOS fork: true when Full is BASE__routine (the gos per-proc segment
+** name produced by ca65). */
+{
+    size_t Len = strlen (Base);
+    return strncmp (Full, Base, Len) == 0 &&
+           Full[Len] == '_' && Full[Len + 1] == '_' &&
+           Full[Len + 2] != '\0';
+}
+
+
+
+static SegDesc* CloneDynamicSegDesc (SegDesc* Base, Segment* Seg)
+/* GordonOS fork: clone a configured segment descriptor for one qualified
+** per-routine segment. */
+{
+    SegDesc* C = xmalloc (sizeof (*C));
+    C->Name          = Seg->Name;
+    C->LI            = Base->LI ? DupLineInfo (Base->LI) : 0;
+    C->Seg           = Seg;
+    C->Attr          = Base->Attr;
+    C->Flags         = (Base->Flags &
+                        ~(SF_DEFINE | SF_RUN_DEF | SF_LOAD_DEF |
+                          SF_OFFSET | SF_START | SF_OPTIONAL |
+                          SF_GC_SCANNED)) | SF_GC_CLONE;
+    C->FillVal       = Base->FillVal;
+    C->Load          = Base->Load;
+    C->Run           = Base->Run;
+    C->Addr          = 0;
+    C->RunAlignment  = Base->RunAlignment;
+    C->LoadAlignment = Base->LoadAlignment;
+    return C;
+}
+
+
+
 static void ProcessSegments (void)
 /* Process the SEGMENTS section */
 {
-    unsigned I;
+    unsigned I = 0;
 
-    /* Walk over the list of segment descriptors */
-    I = 0;
+    /* Walk over the list of segment descriptors. Descriptors inserted while
+    ** processing (the gos per-routine qualified segments) are handled by the
+    ** same loop immediately after their base descriptor. */
     while (I < CollCount (&SegDescList)) {
 
         /* Get the next segment descriptor */
         SegDesc* S = CollAtUnchecked (&SegDescList, I);
+        SegDesc* BaseS = S;
+        unsigned DynCount = 0;
+        SegDesc** Dyn = 0;
 
-        /* Search for the actual segment in the input files. The function may
-        ** return NULL (no such segment), this is checked later.
-        */
+        /* Exact segment for this descriptor (if any). */
         S->Seg = SegFind (S->Name);
+
+        /* GordonOS fork: collect actual segments whose qualified names belong
+        ** to this configured base segment (BASE__routine). */
+        if ((S->Flags & (SF_GC_CLONE | SF_GC_SCANNED)) == 0) {
+            unsigned j;
+            S->Flags |= SF_GC_SCANNED;
+            unsigned SegCount = SegmentCount ();
+            for (j = 0; j < SegCount; ++j) {
+                Segment* AS = SegmentByIndex (j);
+                if (AS != 0 && AS->Size != 0 &&
+                    SegNameMatchesBase (GetString (AS->Name), GetString (S->Name))) {
+                    SegDesc* C = CloneDynamicSegDesc (S, AS);
+                    Dyn = realloc (Dyn, (DynCount + 1) * sizeof (*Dyn));
+                    Dyn[DynCount++] = C;
+                    AS->FillVal = S->FillVal;
+                    if (S->Flags & SF_BSS) {
+                        /* BSS validation happens when the clone is visited. */
+                    }
+                }
+            }
+        }
 
         /* If the segment is marked as BSS style, and if the segment exists
         ** in any of the object file, check that there's no initialized data
@@ -1740,12 +1799,18 @@ static void ProcessSegments (void)
             }
         }
 
-        /* If this segment does exist in any of the object files, insert the
-        ** segment into the load/run memory areas. Otherwise print a warning
-        ** and discard it, because the segment pointer in the descriptor is
-        ** invalid.
-        */
         if (S->Seg != 0) {
+
+            if (DynCount > 0) {
+                /* Qualified per-routine segments come before the unqualified
+                ** base segment (keeps a C-only overlay entry at the window
+                ** start ahead of hand-written/runtime CODE). */
+                while (DynCount > 0) {
+                    CollInsert (&SegDescList, Dyn[--DynCount], I);
+                }
+                free (Dyn);
+                continue;
+            }
 
             /* Insert the segment into the memory area list */
             MemoryInsert (S->Run, S);
@@ -1757,8 +1822,21 @@ static void ProcessSegments (void)
             /* Use the fill value from the config */
             S->Seg->FillVal = S->FillVal;
 
-            /* Process the next segment descriptor in the next run */
+            /* Advance past this descriptor. */
             ++I;
+
+        } else if (DynCount > 0) {
+
+            /* The base segment has no unqualified exact segment, but its
+            ** qualified per-routine segments exist. Drop the base descriptor
+            ** and process the clones in its place. */
+            FreeSegDesc (S);
+            CollDelete (&SegDescList, I);
+            while (DynCount > 0) {
+                CollInsert (&SegDescList, Dyn[--DynCount], I);
+            }
+            free (Dyn);
+            (void) BaseS;
 
         } else {
 
@@ -1771,6 +1849,7 @@ static void ProcessSegments (void)
             /* Discard the descriptor and remove it from the collection */
             FreeSegDesc (S);
             CollDelete (&SegDescList, I);
+            free (Dyn);
         }
     }
 }

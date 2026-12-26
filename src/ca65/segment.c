@@ -86,6 +86,7 @@ Collection SegmentList = STATIC_COLLECTION_INITIALIZER;
 
 /* Currently active segment */
 Segment* ActiveSeg;
+unsigned char SegFresh = 0;
 
 
 
@@ -128,7 +129,7 @@ static Segment* NewSegment (const char* Name, unsigned char AddrSize)
 /* Create a new segment, insert it into the global list and return it */
 {
     /* Check for too many segments */
-    if (CollCount (&SegmentList) >= 256) {
+    if (CollCount (&SegmentList) >= 4096) {
         Fatal ("Too many segments");
     }
 
@@ -147,7 +148,9 @@ Fragment* GenFragment (unsigned char Type, unsigned short Len)
 /* Generate a new fragment, add it to the current segment and return it. */
 {
     /* Create the new fragment */
-    Fragment* F = NewFragment (Type, Len);
+    Fragment* F;
+    SegFresh = 0;
+    F = NewFragment (Type, Len);
 
     /* Insert the fragment into the current segment */
     if (ActiveSeg->Root) {
@@ -496,6 +499,7 @@ void SegInit (void)
 {
     /* Create the predefined segments. Code segment is active */
     ActiveSeg = NewSegFromDef (&CodeSegDef);
+    SegFresh = 1;
     NewSegFromDef (&RODataSegDef);
     NewSegFromDef (&BssSegDef);
     NewSegFromDef (&DataSegDef);

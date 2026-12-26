@@ -84,6 +84,11 @@ extern Collection SegmentList;
 /* Currently active segment */
 extern Segment* ActiveSeg;
 
+/* GordonOS fork: set by a .SEGMENT directive and cleared on the next emitted
+** fragment, so .PROC only starts a per-routine segment where fallthrough from
+** preceding code cannot be broken. */
+extern unsigned char SegFresh;
+
 
 
 /*****************************************************************************/
