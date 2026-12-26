@@ -147,6 +147,12 @@ GordonOS modifications
     fallthrough path (src/cc65/coptcmp.c), and the pusha0 peephole now avoids
     labelled pushax entries (src/cc65/coptgos.c). Hooked check-fuzz.py into
     test/gos/Makefile.
+  - Added Phase 2 optimiser work: 16-bit constant multiply NAF strength
+    reduction (src/cc65/codegen.c), conservative basic-block stack/ZP
+    store-load and dead stack-store peepholes and frame-prologue side-effect
+    safe-guard (src/cc65/coptgos.c), and leading-zero byte skip in
+    libsrc/runtime/gosdiv32.s; extended test/gos/check-peephole.py and fixed
+    fuzz seed 2009 as a regression.
   - Deleted or removed upstream files as listed in the git history.
 
   Initial visible-fork notice commit:

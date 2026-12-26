@@ -2878,7 +2878,16 @@ static int GosMulConst (unsigned flags, unsigned Val)
     int      Prev;
     int      I;
 
-    if (Val < 11 || Val > 255) {
+    if (Val < 11 || Val > 0xFFFFU) {
+        return 0;
+    }
+    if (Val > 255U &&
+        ((flags & CF_TYPEMASK) != CF_INT || (flags & CF_FORCECHAR) != 0)) {
+        return 0;
+    }
+    if (Val > 32767U && (flags & CF_UNSIGNED) == 0) {
+        /* Signed positive int constants cannot exceed 32767; a larger
+        ** unsigned-cast value here is a negative signed constant. */
         return 0;
     }
 
@@ -2901,6 +2910,18 @@ static int GosMulConst (unsigned flags, unsigned Val)
             X >>= 1;
         }
         ++Bit;
+    }
+
+    /* The generated sequence assumes the top NAF digit is +1 and builds
+    ** down from it; for 16-bit constants a carry digit at bit 16 (e.g.
+    ** 0xAC00 = 0x10000 - 0x5400) is not representable that way without a
+    ** sign correction, so leave those constants to the generic multiply. */
+    if (Val > 255U) {
+        for (I = 0; I < Count; ++I) {
+            if (Pos[I] >= 16) {
+                return 0;
+            }
+        }
     }
 
     /* Keep the generated sequence compact. */
@@ -3111,7 +3132,7 @@ static int GosMulConstOk (unsigned Val, int MaxCount)
     if (PowerOf2 (Val) >= 0) {
         return 1;
     }
-    if (Val > 255) {
+    if (Val > 0xFFFFU) {
         return 0;
     }
     while (X != 0) {

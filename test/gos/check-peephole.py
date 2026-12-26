@@ -36,6 +36,8 @@ MUL_SOURCE = """\
 unsigned int mul15 (unsigned int x) { return x * 15u; }
 unsigned int mul60 (unsigned int x) { return x * 60u; }
 unsigned int mul123 (unsigned int x) { return x * 123u; }
+unsigned int mul300 (unsigned int x) { return x * 300u; }
+unsigned int mul1000 (unsigned int x) { return x * 1000u; }
 int mod1 (int x) { return x % 1; }
 int modm1 (int x) { return x % -1; }
 """
@@ -62,6 +64,8 @@ static unsigned int ref_mul (unsigned int x, unsigned int c)
     while (c--) r += x;
     return r;
 }
+static unsigned int mul300 (unsigned int x) { return x * 300u; }
+static unsigned int mul1000 (unsigned int x) { return x * 1000u; }
 static unsigned int vals[] = { 0, 1, 2, 7, 15, 16, 23, 127, 128, 255, 256, 1000, 32767, 65535 };
 static unsigned int cons[] = { 15, 17, 23, 30, 37, 60, 123, 255 };
 int main (void)
@@ -72,6 +76,8 @@ int main (void)
             unsigned int x = vals[i];
             if ((unsigned int)(x * cons[j]) != ref_mul (x, cons[j])) return 1;
         }
+        if (mul300 (vals[i]) != ref_mul (vals[i], 300u)) return 4;
+        if (mul1000 (vals[i]) != ref_mul (vals[i], 1000u)) return 5;
         if ((int)vals[i] % 1 != 0) return 2;
         if ((int)vals[i] % -1 != 0) return 3;
     }
@@ -389,6 +395,10 @@ def main():
         ("constant multiply strength reduction replaces tosmula0",
          "jsr     tosumula0" in mul_base and "tosumula0" not in mul_opt and
          "ptr1" in mul_opt),
+        ("16-bit constant multiply uses shift/add (mul300/mul1000)",
+         "jsr     tosumulax" in block(mul_base, "mul300") and
+         "jsr     tosumulax" not in block(mul_opt, "mul300") and
+         "jsr     tosumulax" not in block(mul_opt, "mul1000")),
         ("modulo by 1 and -1 folds to zero",
          "tosmod" in mul_base and "tosmod" not in mul_opt),
         ("whole-program inlines selected memory/string helpers",
