@@ -236,6 +236,27 @@ int main (void)
 }
 """
 
+TAIL_SOURCE = """\
+static unsigned int g (unsigned int x) { return x * 3u + 7u; }
+unsigned int cond (unsigned int x) { return x ? g (x) : g (x + 1u); }
+unsigned int two (unsigned int x) { return g (x + 1u); }
+"""
+
+TAIL_RT_SOURCE = """\
+static unsigned int g (unsigned int x) { return x * 3u + 7u; }
+static unsigned int cond (unsigned int x) { return x ? g (x) : g (x + 1u); }
+static unsigned int two (unsigned int x) { return g (x + 1u); }
+int main (void)
+{
+    unsigned int i;
+    for (i = 0; i < 20; ++i) {
+        if (cond (i) != (i ? g (i) : g (i + 1u))) return 1;
+        if (two (i) != g (i + 1u)) return 2;
+    }
+    return 0;
+}
+"""
+
 STACK_SOURCE = """\
 unsigned int stackconst (unsigned int x)
 {
@@ -362,6 +383,10 @@ def main():
     loc_opt = compile_text("loc_opt", LOCAL_SOURCE,
                            ["--gos-stack-opt", "--gos-peephole"])
 
+    tail_base = compile_text("tail_base", TAIL_SOURCE, ["--whole-program"])
+    tail_opt = compile_text("tail_opt", TAIL_SOURCE,
+                            ["--whole-program", "--gos-peephole"])
+
     wrap_base = compile_text("wrap_base", WRAP_SOURCE, ["--gos-stack-opt"])
     wrap_opt = compile_text("wrap_opt", WRAP_SOURCE,
                             ["--gos-stack-opt", "--gos-peephole"])
@@ -412,6 +437,10 @@ def main():
          "jsr     tosumulax" in block(mul_base, "mul300") and
          "jsr     tosumulax" not in block(mul_opt, "mul300") and
          "jsr     tosumulax" not in block(mul_opt, "mul1000")),
+        ("tail-return cleanup turns jsr+incsp exit into addysp+jmp",
+         "jsr     _g\n\tjmp     incsp2" in block(tail_base, "cond") and
+         "jsr     addysp\n\tjmp     _g" in block(tail_opt, "cond") and
+         "jsr     addysp\n\tjmp     _g" in block(tail_opt, "two")),
         ("32-bit constant multiply uses shift/add (mul12345l/mul10l)",
          "tosumul" in block(mul_base, "mul12345l") and
          "tosumul" not in block(mul_opt, "mul12345l") and
@@ -447,6 +476,7 @@ def main():
     rt_mul = run_sim("mul_rt", MUL_RT_SOURCE)
     rt_mem = run_sim("mem_rt", MEM_RT_SOURCE)
     rt_wrap = run_sim("wrap_rt", WRAP_RT_SOURCE, ["--gos-stack-opt"])
+    rt_tail = run_sim("tail_rt", TAIL_RT_SOURCE, [])
     rt_loc = run_sim("loc_rt", LOCAL_RT_SOURCE, ["--gos-stack-opt"],
                      [ROOT / "lib" / "gos.lib"])
     rt_div = run_sim("div_rt", DIV_RT_SOURCE, [],
@@ -460,6 +490,7 @@ def main():
         checks.append(("inlined memset/memcpy/strcpy/strlen runtime results", rt_mem))
         checks.append(("frame-removed wrappers and ignored arguments runtime results",
                        rt_wrap))
+        checks.append(("tail-return cleanup runtime results", rt_tail))
         checks.append(("local helper and pointer store runtime results", rt_loc))
         checks.append(("constant division and modulo runtime results", rt_div))
         checks.append(("constant local stack add/sub runtime results", rt_stack))

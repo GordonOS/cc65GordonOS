@@ -154,8 +154,10 @@ GordonOS modifications
     libsrc/runtime/gosdiv32.s; added 32-bit constant multiply NAF
     (GosMulConstLong up to 7 NAF digits), fixed AdjustStackOffset label
     placement on inserted Y loads and flag preservation around Y reloads;
-    extended test/gos/check-peephole.py and fixed fuzz seeds 2009/3044/4044
-    as regressions.
+    added branch folding after known flag-setting instructions and tail-return
+    cleanup (jsr+incsp exit to addysp+tail jmp); extended
+    test/gos/check-peephole.py and fixed fuzz seeds 2009/3044/4044 as
+    regressions.
   - Deleted or removed upstream files as listed in the git history.
 
   Initial visible-fork notice commit:
