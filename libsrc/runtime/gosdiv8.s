@@ -11,15 +11,36 @@
 .segment        "CODE"
 
 .proc   gos_div8
-        ldy     #$08
+        ldy     #$02
 @L0:    asl     ptr1
         rol     a
-        bcs     @L1
+        bcs     @S1
         cmp     ptr4
-        bcc     @L2
-@L1:    sbc     ptr4
+        bcc     @Q1
+@S1:    sbc     ptr4
         inc     ptr1
-@L2:    dey
+@Q1:    asl     ptr1
+        rol     a
+        bcs     @S2
+        cmp     ptr4
+        bcc     @Q2
+@S2:    sbc     ptr4
+        inc     ptr1
+@Q2:    asl     ptr1
+        rol     a
+        bcs     @S3
+        cmp     ptr4
+        bcc     @Q3
+@S3:    sbc     ptr4
+        inc     ptr1
+@Q3:    asl     ptr1
+        rol     a
+        bcs     @S4
+        cmp     ptr4
+        bcc     @Q4
+@S4:    sbc     ptr4
+        inc     ptr1
+@Q4:    dey
         bne     @L0
         rts
 .endproc

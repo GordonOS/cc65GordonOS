@@ -161,8 +161,17 @@ int main (void)
 DIV_SOURCE = """\
 unsigned int d3 (unsigned int x) { return x / 3u; }
 unsigned int m7 (unsigned int x) { return x % 7u; }
+unsigned int m29 (unsigned int x) { return x % 29u; }
 unsigned long d7l (unsigned long x) { return x / 7ul; }
 unsigned long m13l (unsigned long x) { return x % 13ul; }
+int sd3 (int x) { return x / 3; }
+int sm13 (int x) { return x % 13; }
+long sd7l (long x) { return x / 7L; }
+long sm13l (long x) { return x % 13L; }
+int sdn3 (int x) { return x / -3; }
+int smn7 (int x) { return x % -7; }
+long sdn7l (long x) { return x / -7L; }
+long smn13l (long x) { return x % -13L; }
 """
 
 DIV_RT_SOURCE = """\
@@ -185,6 +194,24 @@ int main (void)
         unsigned long x = lv[i];
         if (x / 7ul * 7ul + x % 7ul != x) return 6;
         if (x / 13ul * 13ul + x % 13ul != x) return 7;
+    }
+    {
+        int s = -32768;
+        if (s / 3 != -10922 || s % 3 != -2) return 8;
+        s = -13;
+        if (s / 3 != -4 || s % 3 != -1) return 9;
+        if (s / 13 != -1 || s % 13 != 0) return 10;
+        if (s / -3 != 4 || s % -7 != -6) return 11;
+        s = 13;
+        if (s / -3 != -4 || s % -7 != 6) return 12;
+    }
+    {
+        long l = -2147483647L - 1L;
+        if (l / 7L != -306783378L || l % 7L != -2L) return 13;
+        l = -13L;
+        if (l / -7L != 1L || l % -13L != 0L) return 14;
+        l = 13L;
+        if (l / -7L != -1L || l % -13L != 0L) return 15;
     }
     return 0;
 }
@@ -303,8 +330,11 @@ def main():
         ("constant division strength reduction uses compact helpers",
          all(x in div_base for x in ("tosudiv", "tosumod")) and
          all(x in div_opt for x in ("udiv16by8c", "umod16by8c",
-                                    "udiv32by8c", "umod32by8c")) and
-         "tosudiv" not in div_opt and "tosumod" not in div_opt),
+                                    "umod8r", "udiv32by8c", "umod32by8c")) and
+         "tosudiv" not in div_opt and "tosumod" not in div_opt and
+         all(x in div_opt for x in ("sdiv16by8c", "smod16by8c",
+                                    "sdiv32by8c", "smod32by8c",
+                                    "umod8r", "negax", "negeax"))),
         ("constant multiply strength reduction replaces tosmula0",
          "jsr     tosumula0" in mul_base and "tosumula0" not in mul_opt and
          "ptr1" in mul_opt),

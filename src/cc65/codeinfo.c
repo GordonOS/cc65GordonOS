@@ -249,6 +249,8 @@ static const FuncInfo FuncInfoTable[] = {
     { "return0",    REG_NONE,           PSTATE_ALL | REG_AX                         },
     { "return1",    REG_NONE,           PSTATE_ALL | REG_AX                         },
     { "saveeax",    REG_EAX,            PSTATE_ZN  | REG_Y | REG_SAVE               }, /* also regsave+2/+3 */
+    { "sdiv16by8c",  REG_AXY,           PSTATE_ALL | REG_ALL                        },
+    { "sdiv32by8c",  REG_EAXY,          PSTATE_ALL | REG_ALL                        },
     { "shlax1",     REG_AX,             PSTATE_ALL | REG_AX | REG_TMP1              },
     { "shlax2",     REG_AX,             PSTATE_ALL | REG_AX | REG_TMP1              },
     { "shlax3",     REG_AX,             PSTATE_ALL | REG_AX | REG_TMP1              },
@@ -269,6 +271,8 @@ static const FuncInfo FuncInfoTable[] = {
     { "shreax2",    REG_EAX,            PSTATE_ALL | REG_EAX | REG_TMP1             },
     { "shreax3",    REG_EAX,            PSTATE_ALL | REG_EAX | REG_TMP1             },
     { "shreax4",    REG_EAX,            PSTATE_ALL | REG_EAXY | REG_TMP1            },
+    { "smod16by8c",  REG_AXY,           PSTATE_ALL | REG_ALL                        },
+    { "smod32by8c",  REG_EAXY,          PSTATE_ALL | REG_ALL                        },
     { "staspidx",   SLV_TOP | REG_AY,   PSTATE_ALL | REG_SP | REG_Y | REG_TMP1 | REG_PTR1   },
     { "stax0sp",    REG_SP | REG_AX,    PSTATE_ALL | SLV_TOP | REG_Y                },
     { "staxspidx",  SLV_TOP | REG_AXY,  PSTATE_ALL | REG_SP | REG_TMP1 | REG_PTR1   },
@@ -383,8 +387,10 @@ static const FuncInfo FuncInfoTable[] = {
     { "tsteax",     REG_EAX,            PSTATE_ALL | REG_Y                          },
     { "udiv16by8c",  REG_AXY,           PSTATE_ALL | REG_ALL                        },
     { "udiv32by8c",  REG_EAXY,          PSTATE_ALL | REG_ALL                        },
+    { "udiv8r",      REG_AXY | REG_PTR1, PSTATE_ALL | REG_ALL                        },
     { "umod16by8c",  REG_AXY,           PSTATE_ALL | REG_ALL                        },
     { "umod32by8c",  REG_EAXY,          PSTATE_ALL | REG_ALL                        },
+    { "umod8r",      REG_AXY | REG_PTR1, PSTATE_ALL | REG_ALL                        },
     { "utsteax",    REG_EAX,            PSTATE_ALL | REG_Y                          },
     { "zero2sp",    REG_SP,             SLV_TOP | REG_AY | PSTATE_ZN                 },
 /* END SORTED.SH */

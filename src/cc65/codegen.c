@@ -2866,7 +2866,7 @@ static int GosMulConst (unsigned flags, unsigned Val)
     }
 
     /* Keep the generated sequence compact. */
-    if (Count < 2 || Count > 3) {
+    if (Count < 2 || Count > 4) {
         return 0;
     }
 
@@ -3059,6 +3059,37 @@ void g_mul (unsigned flags, unsigned long val)
 
 
 
+static int GosMulConstOk (unsigned Val, int MaxCount)
+/* True when g_mul() for this unsigned int constant uses only the small
+** shift/mulax/GosMulConst paths and does not fall back to the stack helper
+** (which would clobber our saved temporaries). */
+{
+    int Count = 0;
+    unsigned X = Val;
+
+    if (Val <= 10) {
+        return 1;
+    }
+    if (PowerOf2 (Val) >= 0) {
+        return 1;
+    }
+    if (Val > 255) {
+        return 0;
+    }
+    while (X != 0) {
+        if (X & 1) {
+            int D = ((X & 3) == 3) ? -1 : 1;
+            ++Count;
+            X = (D > 0) ? (X - 1) >> 1 : (X + 1) >> 1;
+        } else {
+            X >>= 1;
+        }
+    }
+    return Count <= MaxCount;
+}
+
+
+
 static int GosDivConst (unsigned Flags, unsigned long Val, int IsMod)
 /* GordonOS fork: route unsigned integer division/remainder by an 8-bit
 ** constant to the compact runtime helpers.  The divisor is passed in Y and
@@ -3071,14 +3102,106 @@ static int GosDivConst (unsigned Flags, unsigned long Val, int IsMod)
     const char* Name;
     unsigned char D;
 
-    if (!IS_Get (&GosPeephole) || (Flags & CF_CONST) == 0 ||
-        (Flags & CF_UNSIGNED) == 0 || Val < 2 || Val > 255) {
+    if (!IS_Get (&GosPeephole) || (Flags & CF_CONST) == 0) {
+        return 0;
+    }
+    if ((Flags & CF_UNSIGNED) == 0) {
+        unsigned long Mag = Val;
+        int Neg = ((long) Val < 0);
+        if (Neg) {
+            Mag = 0UL - Val;
+        }
+        if (Mag < 2 || Mag > 255) {
+            return 0;
+        }
+        switch (Flags & CF_TYPEMASK) {
+            case CF_INT:
+                if (Flags & CF_FORCECHAR) {
+                    return 0;
+                }
+                Name = IsMod ? "smod16by8c" : "sdiv16by8c";
+                break;
+            case CF_LONG:
+                Name = IsMod ? "smod32by8c" : "sdiv32by8c";
+                break;
+            default:
+                return 0;
+        }
+        AddCodeLine ("ldy #$%02X", (unsigned char) Mag);
+        AddCodeLine ("jsr %s", Name);
+        if (Neg && !IsMod) {
+            AddCodeLine ((Flags & CF_TYPEMASK) == CF_LONG ? "jsr negeax" : "jsr negax");
+        }
+        return 1;
+    } else if (Val < 2 || Val > 255) {
         return 0;
     }
     switch (Flags & CF_TYPEMASK) {
         case CF_INT:
             if (Flags & CF_FORCECHAR) {
                 return 0;
+            }
+            {
+                unsigned D = (unsigned) Val;
+                unsigned Q = 256U / D;
+                unsigned R = 256U % D;
+                int SimpleR = (R == 1 || R == 2 || R == 3 || R == 4 ||
+                               R == 5 || R == 6 || R == 8 || R == 9 ||
+                               R == 10 || R == 16 || R == 32 || R == 64 ||
+                               R == 128);
+                if (IsMod && SimpleR) {
+                    /* 256 = Q*d + R: n % d = (R*H + L) % d.  AX is H; add
+                    ** L to form t = R*H+L, then one remainder-only 8-bit
+                    ** division with the high byte as initial remainder. */
+                    AddCodeLine ("sta tmp3");
+                    AddCodeLine ("txa");
+                    AddCodeLine ("ldx #$00");
+                    if (R != 1) {
+                        g_mul (CF_INT | CF_CONST | CF_UNSIGNED, R);
+                    }
+                    AddCodeLine ("clc");
+                    AddCodeLine ("adc tmp3");
+                    AddCodeLine ("sta ptr1");
+                    AddCodeLine ("txa");
+                    AddCodeLine ("adc #$00");
+                    AddCodeLine ("ldy #$%02X", (unsigned char) Val);
+                    AddCodeLine ("jsr umod8r");
+                    return 1;
+                }
+                if (!IsMod && SimpleR && GosMulConstOk (Q, 3) &&
+                    GosMulConstOk (R, 4)) {
+                    /* q = Q*H + floor((R*H+L)/d), remainder from the same
+                    ** one-byte division.  tmp3=L, tmp4=H; ptr2 saves q2. */
+                    AddCodeLine ("sta tmp3");
+                    AddCodeLine ("stx tmp4");
+                    AddCodeLine ("txa");
+                    AddCodeLine ("ldx #$00");
+                    if (R != 1) {
+                        g_mul (CF_INT | CF_CONST | CF_UNSIGNED, R);
+                    }
+                    AddCodeLine ("clc");
+                    AddCodeLine ("adc tmp3");
+                    AddCodeLine ("sta ptr1");
+                    AddCodeLine ("txa");
+                    AddCodeLine ("adc #$00");
+                    AddCodeLine ("ldy #$%02X", (unsigned char) Val);
+                    AddCodeLine ("jsr udiv8r");
+                    AddCodeLine ("lda ptr1");
+                    AddCodeLine ("sta ptr2");
+                    AddCodeLine ("lda tmp4");
+                    AddCodeLine ("ldx #$00");
+                    if (Q != 1) {
+                        g_mul (CF_INT | CF_CONST | CF_UNSIGNED, Q);
+                    }
+                    AddCodeLine ("clc");
+                    AddCodeLine ("adc ptr2");
+                    AddCodeLine ("sta tmp3");
+                    AddCodeLine ("txa");
+                    AddCodeLine ("adc #$00");
+                    AddCodeLine ("tax");
+                    AddCodeLine ("lda tmp3");
+                    return 1;
+                }
             }
             Name = IsMod ? "umod16by8c" : "udiv16by8c";
             break;
