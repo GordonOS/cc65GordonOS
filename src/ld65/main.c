@@ -59,6 +59,7 @@
 #include "dbgfile.h"
 #include "error.h"
 #include "exports.h"
+#include "gc.h"
 #include "fileio.h"
 #include "filepath.h"
 #include "global.h"
@@ -455,6 +456,14 @@ static void OptHelp (const char* Opt attribute ((unused)),
 
 
 
+static void OptGCRoot (const char* Opt attribute ((unused)), const char* Arg)
+/* GordonOS fork: add an explicit GC root symbol */
+{
+    GCAddRoot (Arg);
+}
+
+
+
 static void OptLargeAlignment (const char* Opt attribute ((unused)),
                                const char* Arg attribute ((unused)))
 /* Don't warn about large alignments */
@@ -689,6 +698,7 @@ static void ParseCommandLine (void)
         { "--define",                    1,      OptDefine               },
         { "--end-group",                 0,      CmdlOptEndGroup         },
         { "--force-import",              1,      OptForceImport          },
+        { "--gc-root",                   1,      OptGCRoot               },
         { "--help",                      0,      OptHelp                 },
         { "--large-alignment",           0,      OptLargeAlignment       },
         { "--lib",                       1,      OptLib                  },
@@ -882,6 +892,14 @@ int main (int argc, char* argv [])
 
     /* Check if we have open library groups */
     LibCheckGroup ();
+
+    /* GordonOS fork: per-routine dead stripping for the gos target. The
+    ** assembler puts each .proc in its own qualified segment; drop everything
+    ** not reachable from STARTUP/fixed roots before placing segments.
+    */
+    if (Target == TGT_GOS) {
+        GCRun ();
+    }
 
     /* Create the condes tables if requested */
     ConDesCreate ();

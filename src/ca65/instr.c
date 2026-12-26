@@ -55,6 +55,7 @@
 #include "instr.h"
 #include "nexttok.h"
 #include "objcode.h"
+#include "segment.h"
 #include "spool.h"
 #include "studyexpr.h"
 #include "symtab.h"
@@ -2720,4 +2721,16 @@ void HandleInstruction (unsigned Index)
 
     /* Call the handler */
     InsTab->Ins[Index].Emit (&InsTab->Ins[Index]);
+
+    /* GordonOS fork: an unconditional control transfer means the next thing
+    ** cannot be reached by fallthrough, so a following .PROC can safely start
+    ** its own per-routine segment. */
+    {
+        const char* M = InsTab->Ins[Index].Mnemonic;
+        if (strcmp (M, "RTS") == 0 || strcmp (M, "RTI") == 0 ||
+            strcmp (M, "JMP") == 0 || strcmp (M, "BRA") == 0 ||
+            strcmp (M, "JML") == 0 || strcmp (M, "RTL") == 0) {
+            SegFresh = 1;
+        }
+    }
 }

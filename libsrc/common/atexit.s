@@ -52,7 +52,9 @@ Exit:   rts
 .proc   doatexit
 
         ldy     exitfunc_index          ; Get index
-        beq     _atexit::Exit           ; Jump if done
+        bne     @HaveIdx                ; Jump if slots in use
+        jmp     _atexit::Exit           ; Jump if done
+@HaveIdx:
         dey
         lda     exitfunc_table,y
         tax

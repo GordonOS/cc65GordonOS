@@ -51,6 +51,7 @@
 #include "scopedefs.h"
 #include "symdefs.h"
 #include "tgttrans.h"
+#include "target.h"
 #include "xmalloc.h"
 
 /* ca65 */
@@ -99,6 +100,35 @@ static IntStack CPUStack = STATIC_INTSTACK_INITIALIZER;
 /* Segment stack */
 #define MAX_PUSHED_SEGMENTS     16
 static Collection SegStack = STATIC_COLLECTION_INITIALIZER;
+
+/* GordonOS fork: base segment definitions saved by .PROC/.ENDPROC so the
+** target-gos assembler can place each routine's code/data in its own
+** segment and let ld65 dead-strip uncalled routines.
+*/
+static Collection FuncSegStack = STATIC_COLLECTION_INITIALIZER;
+
+/* Return the qualified segment name for a segment used inside a .PROC on the
+** gos target. The routine scope name is appended after "__".
+*/
+static int GosFunctionSegments (void)
+{
+    return Target == TGT_GOS;
+}
+
+static int MakeFuncSegName (const char* Base, StrBuf* Out)
+{
+    SymTable* S = CurrentScope;
+    while (S != 0 && S != RootScope) {
+        if (S->Type == SCOPE_SCOPE && S->Label != 0) {
+            const char* Proc = GetString (S->Name);
+            SB_Printf (Out, "%s__%s", Base, Proc);
+            SB_Terminate (Out);
+            return 1;
+        }
+        S = S->Parent;
+    }
+    return 0;
+}
 
 
 
@@ -920,7 +950,17 @@ static void DoEndProc (void)
         /* No local scope */
         ErrorSkip ("No open .PROC");
     } else {
+        SegDef* Saved = 0;
         SymLeaveLevel ();
+        /* GordonOS fork: restore the base segment saved at .PROC entry. If
+        ** the routine's last instruction can fall through (SegFresh is 0),
+        ** stay in its segment so the following code is still contiguous. */
+        if (GosFunctionSegments () && CollCount (&FuncSegStack) > 0 &&
+            SegFresh) {
+            Saved = CollPop (&FuncSegStack);
+            UseSeg (Saved);
+            FreeSegDef (Saved);
+        }
     }
 }
 
@@ -1712,8 +1752,8 @@ static void DoProc (void)
         /* Read an optional address size specifier */
         AddrSize = OptionalAddrSize ();
 
-        /* Mark the symbol as defined */
-        SymDef (Sym, GenCurrentPC (), AddrSize, SF_LABEL);
+        /* Mark the symbol as defined below (after the gos per-function
+        ** segment switch); keep Sym for that. */
 
     } else {
 
@@ -1722,6 +1762,33 @@ static void DoProc (void)
         AnonName (&Name, "PROC");
         AddrSize = ADDR_SIZE_DEFAULT;
 
+    }
+
+    /* GordonOS fork: target-gos routines run in their own segment so the
+    ** linker can drop routines the program never references. The entry label
+    ** is defined in the qualified segment, and the base segment is restored
+    ** by .ENDPROC when the routine cannot fall through. */
+    if (GosFunctionSegments ()) {
+        if (SegFresh) {
+            SegDef* Base = DupSegDef (GetCurrentSegDef ());
+            StrBuf QName = STATIC_STRBUF_INITIALIZER;
+            SegDef QDef;
+            SB_Terminate (&Name);
+            SB_Printf (&QName, "%s__%s", Base->Name, SB_GetConstBuf (&Name));
+            SB_Terminate (&QName);
+            CollAppend (&FuncSegStack, Base);
+            if (Sym != 0) {
+                QDef.Name = SB_GetBuf (&QName);
+                QDef.AddrSize = Base->AddrSize;
+                UseSeg (&QDef);
+            }
+            SB_Done (&QName);
+        }
+        if (Sym != 0) {
+            SymDef (Sym, GenCurrentPC (), AddrSize, SF_LABEL);
+        }
+    } else if (Sym != 0) {
+        SymDef (Sym, GenCurrentPC (), AddrSize, SF_LABEL);
     }
 
     /* Enter a new scope */
@@ -1908,8 +1975,22 @@ static void DoSegment (void)
         /* Check for an optional address size modifier */
         Def.AddrSize = OptionalAddrSize ();
 
-        /* Set the segment */
-        UseSeg (&Def);
+        /* GordonOS fork: a .segment inside .PROC on the gos target goes to
+        ** the per-routine qualified segment (CODE__routine, BSS__routine...).
+        */
+        if (GosFunctionSegments ()) {
+            StrBuf QName = STATIC_STRBUF_INITIALIZER;
+            if (MakeFuncSegName (Def.Name, &QName)) {
+                Def.Name = SB_GetBuf (&QName);
+                UseSeg (&Def);
+                SB_Done (&QName);
+            } else {
+                UseSeg (&Def);
+            }
+        } else {
+            UseSeg (&Def);
+        }
+        SegFresh = 1;
 
         /* Free memory for Name */
         SB_Done (&Name);

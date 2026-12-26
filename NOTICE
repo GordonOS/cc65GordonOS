@@ -164,6 +164,29 @@ GordonOS modifications
     elimination.
   - Deleted or removed upstream files as listed in the git history.
 
+
+  - Added per-routine dead stripping for the gos target (round 3 runtime
+    slimming):
+    - src/ca65/pseudo.c, src/ca65/segment.c, src/ca65/segment.h and
+      src/ca65/instr.c: each .proc routine is placed in a per-routine
+      qualified segment (BASE__routine) for TGT_GOS; fallthrough safety is
+      preserved with SegFresh (set by .segment and by terminating
+      RTS/RTI/JMP/BRA/JML/RTL instructions and kept across .ENDPROC chains
+      that fall through); the segment count limit was raised.
+    - src/ld65/gc.c, src/ld65/gc.h (new), src/ld65/segments.c and
+      src/ld65/segments.h: segment reachability pass for TGT_GOS; unqualified
+      segments are roots; --gc-root symbol adds explicit roots; references from
+      fragments and export expressions mark target segments; unreferenced
+      qualified segments are deactivated before layout.
+    - src/ld65/config.c, src/ld65/config.h: dynamic BASE__routine segments
+      inherit the configured BASE segment descriptor; qualified segments are
+      placed before the base segment.
+    - src/ld65/main.c: runs GC for TGT_GOS and adds the --gc-root option.
+    - libsrc/common/atexit.s: replaced a cross-.proc relative branch with a
+      long jump so per-routine segmentation remains valid.
+  - Added generic multi-export runtime assembly archive splitting and overlay
+    GC-root handling in GordonOS tools/cc-build.py.
+
   Initial visible-fork notice commit:
 
   - README.md: added the GordonOS fork notice.
