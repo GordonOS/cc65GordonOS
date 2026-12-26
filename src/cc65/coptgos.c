@@ -467,6 +467,65 @@ static int GosIsStackHelper (const char* Arg)
 
 
 
+
+
+unsigned OptGosDeadBlocks (CodeSeg* S)
+/* Remove entries that are not reachable from the function entry following
+** branches, jumps and fallthrough. Labels on removed entries are dropped by
+** CS_DelEntry; unreachable blocks can appear after branch folding. */
+{
+    unsigned Count = CS_GetEntryCount (S);
+    unsigned char* Seen;
+    unsigned* Todo;
+    unsigned SP = 0;
+    unsigned I;
+    unsigned Changes = 0;
+
+    if (Count == 0) {
+        return 0;
+    }
+    Seen = xmalloc (Count * sizeof (*Seen));
+    Todo = xmalloc (Count * sizeof (*Todo));
+    memset (Seen, 0, Count * sizeof (*Seen));
+    Seen[0] = 1;
+    Todo[SP++] = 0;
+    while (SP > 0) {
+        CodeEntry* E;
+        I = Todo[--SP];
+        E = CS_GetEntry (S, I);
+        if ((E->Info & OF_RET) != 0) {
+            continue;
+        }
+        if ((E->Info & OF_BRA) != 0) {
+            if (E->JumpTo != 0 && E->JumpTo->Owner != 0) {
+                unsigned T = CS_GetEntryIndex (S, E->JumpTo->Owner);
+                if (T < Count && !Seen[T]) {
+                    Seen[T] = 1;
+                    Todo[SP++] = T;
+                }
+            }
+        }
+        if (!(E->Info & OF_DEAD) && I + 1 < Count && !Seen[I + 1]) {
+            Seen[I + 1] = 1;
+            Todo[SP++] = I + 1;
+        }
+    }
+    for (I = Count; I-- > 0; ) {
+        if (!Seen[I]) {
+            CS_DelEntry (S, I);
+            ++Changes;
+        }
+    }
+    xfree (Todo);
+    xfree (Seen);
+    if (Changes) {
+        CS_GenRegInfo (S);
+    }
+    return Changes;
+}
+
+
+
 unsigned OptGosTailReturn (CodeSeg* S)
 /* Tail-return cleanup for a function whose body uses no stack-push helpers:
 **   jsr target
@@ -815,75 +874,88 @@ unsigned OptGosPeephole (CodeSeg* S)
             }
         }
 
-        /* Branch folding after an immediate/flag-setting instruction.
-        ** If the flags tested by an unlabelled conditional branch are known
-        ** from the immediately preceding instruction, replace a branch that
-        ** is always taken by JMP and delete one that is never taken. */
+        /* Branch folding when the tested flags are known from a preceding
+        ** instruction. The source may be separated by instructions that
+        ** preserve C/Z/N/V (stores, transfers), but not by labels, calls,
+        ** branches or other flag-changing instructions. */
         if (E1 != 0 && (E1->Info & OF_CBRA) != 0 && E1->JumpTo != 0 &&
             !CE_HasLabel (E1)) {
-            int ZKnown = 0, ZVal = 0;
-            int NKnown = 0, NVal = 0;
-            int CKnown = 0, CVal = 0;
-            int VKnown = 0, VVal = 0;
-            if (E0->OPC == OP65_CLC) {
-                CKnown = 1; CVal = 0;
-            } else if (E0->OPC == OP65_SEC) {
-                CKnown = 1; CVal = 1;
-            } else if (E0->OPC == OP65_CLV) {
-                VKnown = 1; VVal = 0;
-            } else if ((E0->OPC == OP65_LDA || E0->OPC == OP65_LDX ||
-                        E0->OPC == OP65_LDY) &&
-                       E0->AM == AM65_IMM && CE_IsConstImm (E0)) {
-                unsigned V = (unsigned) E0->Num & 0xFF;
-                ZKnown = 1; ZVal = (V == 0);
-                NKnown = 1; NVal = (V & 0x80) != 0;
-            } else if ((E0->OPC == OP65_CMP || E0->OPC == OP65_CPX ||
-                        E0->OPC == OP65_CPY) &&
-                       E0->AM == AM65_IMM && CE_IsConstImm (E0) &&
-                       E0->RI != 0) {
-                int Reg = -1;
-                if (E0->OPC == OP65_CMP && RegValIsKnown (E0->RI->In.RegA)) {
-                    Reg = E0->RI->In.RegA;
-                } else if (E0->OPC == OP65_CPX &&
-                           RegValIsKnown (E0->RI->In.RegX)) {
-                    Reg = E0->RI->In.RegX;
-                } else if (E0->OPC == OP65_CPY &&
-                           RegValIsKnown (E0->RI->In.RegY)) {
-                    Reg = E0->RI->In.RegY;
-                }
-                if (Reg >= 0) {
-                    unsigned Imm = (unsigned) E0->Num & 0xFF;
-                    unsigned R = ((unsigned) Reg - Imm) & 0xFF;
-                    ZKnown = 1; ZVal = (R == 0);
-                    NKnown = 1; NVal = (R & 0x80) != 0;
-                    CKnown = 1; CVal = ((unsigned) Reg >= Imm);
-                }
-            }
-            if (ZKnown || NKnown || CKnown || VKnown) {
-                bc_t BC = GetBranchCond (E1->OPC);
-                int Known = 1;
-                int Taken = 0;
-                switch (BC) {
-                    case BC_EQ: if (ZKnown) Taken = ZVal; else Known = 0; break;
-                    case BC_NE: if (ZKnown) Taken = !ZVal; else Known = 0; break;
-                    case BC_MI: if (NKnown) Taken = NVal; else Known = 0; break;
-                    case BC_PL: if (NKnown) Taken = !NVal; else Known = 0; break;
-                    case BC_CC: if (CKnown) Taken = !CVal; else Known = 0; break;
-                    case BC_CS: if (CKnown) Taken = CVal; else Known = 0; break;
-                    case BC_VC: if (VKnown) Taken = !VVal; else Known = 0; break;
-                    case BC_VS: if (VKnown) Taken = VVal; else Known = 0; break;
-                    default: Known = 0; break;
-                }
-                if (Known) {
-                    if (Taken) {
-                        CE_ReplaceOPC (E1, OP65_JMP);
-                    } else {
-                        CS_DelEntry (S, I + 1);
+            unsigned J = I + 1;
+            while (J > 0) {
+                CodeEntry* Src;
+                int ZKnown = 0, ZVal = 0;
+                int NKnown = 0, NVal = 0;
+                int CKnown = 0, CVal = 0;
+                int VKnown = 0, VVal = 0;
+                --J;
+                Src = CS_GetEntry (S, J);
+                if (Src->OPC == OP65_CLC) {
+                    CKnown = 1; CVal = 0;
+                } else if (Src->OPC == OP65_SEC) {
+                    CKnown = 1; CVal = 1;
+                } else if (Src->OPC == OP65_CLV) {
+                    VKnown = 1; VVal = 0;
+                } else if ((Src->OPC == OP65_LDA || Src->OPC == OP65_LDX ||
+                            Src->OPC == OP65_LDY) &&
+                           Src->AM == AM65_IMM && CE_IsConstImm (Src)) {
+                    unsigned V = (unsigned) Src->Num & 0xFF;
+                    ZKnown = 1; ZVal = (V == 0);
+                    NKnown = 1; NVal = (V & 0x80) != 0;
+                } else if ((Src->OPC == OP65_CMP || Src->OPC == OP65_CPX ||
+                            Src->OPC == OP65_CPY) &&
+                           Src->AM == AM65_IMM && CE_IsConstImm (Src) &&
+                           Src->RI != 0 && !CE_HasLabel (Src)) {
+                    int Reg = -1;
+                    if (Src->OPC == OP65_CMP &&
+                        RegValIsKnown (Src->RI->In.RegA)) {
+                        Reg = Src->RI->In.RegA;
+                    } else if (Src->OPC == OP65_CPX &&
+                               RegValIsKnown (Src->RI->In.RegX)) {
+                        Reg = Src->RI->In.RegX;
+                    } else if (Src->OPC == OP65_CPY &&
+                               RegValIsKnown (Src->RI->In.RegY)) {
+                        Reg = Src->RI->In.RegY;
                     }
-                    ++Changes;
-                    CS_GenRegInfo (S);
-                    I = 0;
-                    continue;
+                    if (Reg >= 0) {
+                        unsigned Imm = (unsigned) Src->Num & 0xFF;
+                        unsigned R = ((unsigned) Reg - Imm) & 0xFF;
+                        ZKnown = 1; ZVal = (R == 0);
+                        NKnown = 1; NVal = (R & 0x80) != 0;
+                        CKnown = 1; CVal = ((unsigned) Reg >= Imm);
+                    }
+                }
+                if (ZKnown || NKnown || CKnown || VKnown) {
+                    bc_t BC = GetBranchCond (E1->OPC);
+                    int Known = 1;
+                    int Taken = 0;
+                    switch (BC) {
+                        case BC_EQ: if (ZKnown) Taken = ZVal; else Known = 0; break;
+                        case BC_NE: if (ZKnown) Taken = !ZVal; else Known = 0; break;
+                        case BC_MI: if (NKnown) Taken = NVal; else Known = 0; break;
+                        case BC_PL: if (NKnown) Taken = !NVal; else Known = 0; break;
+                        case BC_CC: if (CKnown) Taken = !CVal; else Known = 0; break;
+                        case BC_CS: if (CKnown) Taken = CVal; else Known = 0; break;
+                        case BC_VC: if (VKnown) Taken = !VVal; else Known = 0; break;
+                        case BC_VS: if (VKnown) Taken = VVal; else Known = 0; break;
+                        default: Known = 0; break;
+                    }
+                    if (Known) {
+                        if (Taken) {
+                            CE_ReplaceOPC (E1, OP65_JMP);
+                        } else {
+                            CS_DelEntry (S, I + 1);
+                        }
+                        ++Changes;
+                        CS_GenRegInfo (S);
+                        I = 0;
+                        goto NextPeepholeIter;
+                    }
+                }
+                if ((Src->Info & (OF_BRA | OF_RET)) != 0 ||
+                    Src->OPC == OP65_JSR ||
+                    (Src->Chg & PSTATE_CZVN) != 0 ||
+                    CE_HasLabel (Src)) {
+                    break;
                 }
             }
         }
@@ -1010,6 +1082,7 @@ unsigned OptGosPeephole (CodeSeg* S)
             }
         }
 
+NextPeepholeIter:
         ++I;
     }
 
