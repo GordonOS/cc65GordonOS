@@ -817,8 +817,8 @@ unsigned OptGosPeephole (CodeSeg* S)
                     } else {
                         CodeEntry* X = NewCodeEntry (OP65_ORA, AM65_IMM,
                                                      "$00", 0, E->LI);
-                        CS_InsertEntry (S, X, J + 1);
-                        CS_DelEntry (S, J + 2);
+                        CS_InsertEntry (S, X, J);
+                        CS_DelEntry (S, J + 1);
                     }
                     ++Changes;
                     CS_GenRegInfo (S);
@@ -853,8 +853,8 @@ unsigned OptGosPeephole (CodeSeg* S)
                     } else {
                         CodeEntry* X = NewCodeEntry (OP65_ORA, AM65_IMM,
                                                      "$00", 0, E->LI);
-                        CS_InsertEntry (S, X, J + 1);
-                        CS_DelEntry (S, J + 2);
+                        CS_InsertEntry (S, X, J);
+                        CS_DelEntry (S, J + 1);
                     }
                     ++Changes;
                     CS_GenRegInfo (S);
@@ -871,6 +871,50 @@ unsigned OptGosPeephole (CodeSeg* S)
                     break;
                 }
                 ++J;
+            }
+        }
+
+        /* Branch folding from the CFG-aware register/flag tracking. RegInfo
+        ** merges predecessors at labels, so a branch whose Z/N/C/V flags are
+        ** known identically on every path can be folded across block joins.
+        */
+        if (E0->OPC != OP65_INVALID && (E0->Info & OF_CBRA) != 0 &&
+            E0->JumpTo != 0 && E0->RI != 0) {
+            unsigned short PF = E0->RI->In.PFlags;
+            int ZKnown = PStatesAreKnown (PF, PSTATE_Z);
+            int ZVal = ZKnown ? PStatesAreSet (PF, PSTATE_Z) : 0;
+            int NKnown = PStatesAreKnown (PF, PSTATE_N);
+            int NVal = NKnown ? PStatesAreSet (PF, PSTATE_N) : 0;
+            int CKnown = PStatesAreKnown (PF, PSTATE_C);
+            int CVal = CKnown ? PStatesAreSet (PF, PSTATE_C) : 0;
+            int VKnown = PStatesAreKnown (PF, PSTATE_V);
+            int VVal = VKnown ? PStatesAreSet (PF, PSTATE_V) : 0;
+            if (ZKnown || NKnown || CKnown || VKnown) {
+                bc_t BC = GetBranchCond (E0->OPC);
+                int Known = 1;
+                int Taken = 0;
+                switch (BC) {
+                    case BC_EQ: if (ZKnown) Taken = ZVal; else Known = 0; break;
+                    case BC_NE: if (ZKnown) Taken = !ZVal; else Known = 0; break;
+                    case BC_MI: if (NKnown) Taken = NVal; else Known = 0; break;
+                    case BC_PL: if (NKnown) Taken = !NVal; else Known = 0; break;
+                    case BC_CC: if (CKnown) Taken = !CVal; else Known = 0; break;
+                    case BC_CS: if (CKnown) Taken = CVal; else Known = 0; break;
+                    case BC_VC: if (VKnown) Taken = !VVal; else Known = 0; break;
+                    case BC_VS: if (VKnown) Taken = VVal; else Known = 0; break;
+                    default: Known = 0; break;
+                }
+                if (Known) {
+                    if (Taken) {
+                        CE_ReplaceOPC (E0, OP65_JMP);
+                    } else {
+                        CS_DelEntry (S, I);
+                    }
+                    ++Changes;
+                    CS_GenRegInfo (S);
+                    I = 0;
+                    continue;
+                }
             }
         }
 
