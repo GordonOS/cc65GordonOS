@@ -399,8 +399,8 @@ def main():
          "adc     #$03" in stack_opt),
         ("constant division strength reduction uses compact helpers",
          all(x in div_base for x in ("tosudiv", "tosumod")) and
-         all(x in div_opt for x in ("udiv16by8c", "umod16by8c",
-                                    "umod8r", "udiv32by8c", "umod32by8c")) and
+         all(x in div_opt for x in ("udiv16by8c", "umod8r",
+                                    "udiv32by8c", "umod32by8c")) and
          "tosudiv" not in div_opt and "tosumod" not in div_opt and
          all(x in div_opt for x in ("sdiv16by8c", "smod16by8c",
                                     "sdiv32by8c", "smod32by8c",

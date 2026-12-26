@@ -3315,10 +3315,7 @@ static int GosDivConst (unsigned Flags, unsigned long Val, int IsMod)
                 unsigned D = (unsigned) Val;
                 unsigned Q = 256U / D;
                 unsigned R = 256U % D;
-                int SimpleR = (R == 1 || R == 2 || R == 3 || R == 4 ||
-                               R == 5 || R == 6 || R == 8 || R == 9 ||
-                               R == 10 || R == 16 || R == 32 || R == 64 ||
-                               R == 128);
+                int SimpleR = (R == 0) || GosMulConstOk (R, 4);
                 if (IsMod && SimpleR) {
                     /* 256 = Q*d + R: n % d = (R*H + L) % d.  AX is H; add
                     ** L to form t = R*H+L, then one remainder-only 8-bit
