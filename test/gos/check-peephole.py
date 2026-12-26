@@ -39,6 +39,7 @@ unsigned int mul123 (unsigned int x) { return x * 123u; }
 unsigned int mul300 (unsigned int x) { return x * 300u; }
 unsigned int mul1000 (unsigned int x) { return x * 1000u; }
 unsigned long mul12345l (unsigned long x) { return x * 12345UL; }
+unsigned long mul54321l (unsigned long x) { return x * 54321UL; }
 unsigned long mul10l (unsigned long x) { return x * 10UL; }
 long mul67sl (long x) { return x * 67L; }
 int mod1 (int x) { return x % 1; }
@@ -70,6 +71,7 @@ static unsigned int ref_mul (unsigned int x, unsigned int c)
 static unsigned int mul300 (unsigned int x) { return x * 300u; }
 static unsigned int mul1000 (unsigned int x) { return x * 1000u; }
 static unsigned long mul12345l (unsigned long x) { return x * 12345UL; }
+static unsigned long mul54321l (unsigned long x) { return x * 54321UL; }
 static unsigned long mul10l (unsigned long x) { return x * 10UL; }
 static long mul67sl (long x) { return x * 67L; }
 static unsigned int vals[] = { 0, 1, 2, 7, 15, 16, 23, 127, 128, 255, 256, 1000, 32767, 65535 };
@@ -89,6 +91,7 @@ int main (void)
     }
     if (mul12345l (1000UL) != 12345000UL) return 6;
     if (mul12345l (65536UL) != 809041920UL) return 7;
+    if (mul54321l (1000UL) != 54321000UL) return 10;
     if (mul10l (0x12345678UL) != 3054198960UL) return 8;
     if (mul67sl (-1234L) != -82678L) return 9;
     return 0;
@@ -412,6 +415,7 @@ def main():
         ("32-bit constant multiply uses shift/add (mul12345l/mul10l)",
          "tosumul" in block(mul_base, "mul12345l") and
          "tosumul" not in block(mul_opt, "mul12345l") and
+         "tosumul" not in block(mul_opt, "mul54321l") and
          "tosumul" not in block(mul_opt, "mul10l")),
         ("modulo by 1 and -1 folds to zero",
          "tosmod" in mul_base and "tosmod" not in mul_opt),

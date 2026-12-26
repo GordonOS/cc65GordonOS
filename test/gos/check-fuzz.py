@@ -28,7 +28,7 @@ OPT_FLAGS = REF_FLAGS + ["--gos-peephole"]
 PLAIN_FLAGS = []          # unoptimized reference for baseline-optimizer filtering
 
 # Fixed seeds for bugs found by this harness; always run in addition to --cases.
-REGRESSION_SEEDS = (2009, 3044, 20261242, 20261249, 20261304)
+REGRESSION_SEEDS = (2009, 3044, 4044, 20261242, 20261249, 20261304)
 
 
 def tool(name):

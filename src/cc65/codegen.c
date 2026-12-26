@@ -3004,7 +3004,7 @@ static int GosMulConstLong (unsigned flags, unsigned long Val)
         ++Bit;
     }
 
-    if (Count < 2 || Count > 5) {
+    if (Count < 2 || Count > 7) {
         return 0;
     }
     /* The sequence starts from the top digit with +1; a digit at bit 32 is

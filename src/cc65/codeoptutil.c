@@ -954,55 +954,20 @@ void AdjustStackOffset (StackOpData* D, unsigned Offs)
                               strcmp (E->Arg, "pushw0sp") != 0;
                 const char* Arg = MakeHexArg (UseOutY ? E->RI->Out.RegY
                                                      : E->RI->In.RegY);
-                if ((R & PSTATE_ZN) != 0 && (R & ~(REG_Y | PSTATE_ZN)) == 0) {
-                    CodeEntry* N;
-                    if ((N = CS_GetNextEntry (D->Code, I)) != 0 &&
-                        ((N->Info & OF_ZBRA) != 0) && N->JumpTo != 0) {
-                        /* The Y register is used but the load instruction loads A
-                        ** and is followed by a branch that evaluates the zero flag.
-                        ** This means that we cannot just insert the load insn
-                        ** for the Y register at this place, because it would
-                        ** destroy the Z flag. Instead place load insns at the
-                        ** target of the branch and after it.
-                        ** Note: There is a chance that this code won't work. The
-                        ** jump may be a backwards jump (in which case the stack
-                        ** offset has already been adjusted) or there may be other
-                        ** instructions between the load and the conditional jump.
-                        ** Currently the compiler does not generate such code, but
-                        ** it is possible to force the optimizer into something
-                        ** invalid by use of inline assembler.
-                        ** Note: In reality, this route is never taken as all
-                        ** callers of this function will just give up with
-                        ** optimization whenever they detect a branch.
-                        */
-
-                        /* Add load insn after the branch */
-                        CodeEntry* X = NewCodeEntry (OP65_LDY, AM65_IMM, Arg, 0, E->LI);
-                        InsertEntry (D, X, I+2);
-
-                        /* Add load insn before branch target */
-                        CodeEntry* Y = NewCodeEntry (OP65_LDY, AM65_IMM, Arg, 0, E->LI);
-                        int J = CS_GetEntryIndex (D->Code, N->JumpTo->Owner);
-                        CHECK (J > I);      /* Must not happen */
-                        InsertEntry (D, Y, J);
-
-                        /* Move the label to the new insn */
-                        CodeLabel* L = CS_GenLabel (D->Code, Y);
-                        CS_MoveLabelRef (D->Code, N, L);
-
-                        /* Skip the next two instructions in the next round */
-                        I += 2;
-                    } else {
-                        /* This could be suboptimal but it will always work (unless stack overflows) */
-                        CodeEntry* X = NewCodeEntry (OP65_PHP, AM65_IMP, 0, 0, E->LI);
-                        InsertEntry (D, X, I+1);
-                        X = NewCodeEntry (OP65_LDY, AM65_IMM, 0, 0, E->LI);
-                        InsertEntry (D, X, I+2);
-                        X = NewCodeEntry (OP65_PLP, AM65_IMP, 0, 0, E->LI);
-                        InsertEntry (D, X, I+3);
-                        /* Skip the three inserted instructions in the next round */
-                        I += 3;
-                    }
+                if ((R & PSTATE_ZN) != 0) {
+                    /* The following code uses N/Z from this instruction; a
+                    ** bare LDY would clobber them. Preserve all flags around
+                    ** the reload with PHP/LDY/PLP (always correct, including
+                    ** when a conditional branch follows directly).
+                    */
+                    CodeEntry* X = NewCodeEntry (OP65_PHP, AM65_IMP, 0, 0, E->LI);
+                    InsertEntry (D, X, I+1);
+                    X = NewCodeEntry (OP65_LDY, AM65_IMM, Arg, 0, E->LI);
+                    InsertEntry (D, X, I+2);
+                    X = NewCodeEntry (OP65_PLP, AM65_IMP, 0, 0, E->LI);
+                    InsertEntry (D, X, I+3);
+                    /* Skip the three inserted instructions in the next round */
+                    I += 3;
                 } else {
                     CodeEntry* X = NewCodeEntry (OP65_LDY, AM65_IMM, Arg, 0, E->LI);
                     InsertEntry (D, X, I+1);
