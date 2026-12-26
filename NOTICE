@@ -159,8 +159,9 @@ GordonOS modifications
     unreachable-block elimination, and tail-return cleanup (jsr+incsp exit to
     addysp+tail jmp); fixed stack/ZP store-load forwarding deleting a
     following instruction when replacing a load with ora #$00; extended
-    test/gos/check-peephole.py and fixed fuzz seeds 2009/3044/4044 as
-    regressions.
+    test/gos/check-peephole.py and fixed fuzz seeds 2009/3044/4044/10047 as
+    regressions, plus check-whole-program coverage of unused static function
+    elimination.
   - Deleted or removed upstream files as listed in the git history.
 
   Initial visible-fork notice commit:
