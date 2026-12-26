@@ -17,7 +17,9 @@ tosmulax:
 tosumulax:
         sta     ptr4
         txa                     ; High byte zero
-        beq     @L3             ; Do 8x16 multiplication if high byte zero
+        bne     @L3skip
+        jmp     @L3             ; Do 8x16 multiplication if high byte zero
+@L3skip:
         stx     ptr4+1          ; Save right operand
         jsr     popptr1         ; Get left operand (Y=0, X untouched by popptr1)
 
@@ -25,13 +27,14 @@ tosumulax:
 
         tya                     ; A = 0
         ldy     ptr1+1          ; check if lhs is 8 bit only
-        beq     @L4             ; -> we can do 8x16 after swap
+        bne     @L4skip
+        jmp     @L4             ; -> we can do 8x16 after swap
+@L4skip:
         sta     tmp1
-        ldy     #16             ; Number of bits
 
         lsr     ptr4+1
         ror     ptr4            ; Get first bit into carry
-@L0:    bcc     @L1
+        bcc     @S0
 
         clc
         adc     ptr1
@@ -41,13 +44,221 @@ tosumulax:
         sta     tmp1
         txa
 
-@L1:    ror     tmp1
+@S0:   ror     tmp1
         ror     a
         ror     ptr4+1
         ror     ptr4
-        dey
-        bne     @L0
+        bcc     @S1
 
+        clc
+        adc     ptr1
+        tax
+        lda     ptr1+1          ; Hi byte of left op
+        adc     tmp1
+        sta     tmp1
+        txa
+
+@S1:   ror     tmp1
+        ror     a
+        ror     ptr4+1
+        ror     ptr4
+        bcc     @S2
+
+        clc
+        adc     ptr1
+        tax
+        lda     ptr1+1          ; Hi byte of left op
+        adc     tmp1
+        sta     tmp1
+        txa
+
+@S2:   ror     tmp1
+        ror     a
+        ror     ptr4+1
+        ror     ptr4
+        bcc     @S3
+
+        clc
+        adc     ptr1
+        tax
+        lda     ptr1+1          ; Hi byte of left op
+        adc     tmp1
+        sta     tmp1
+        txa
+
+@S3:   ror     tmp1
+        ror     a
+        ror     ptr4+1
+        ror     ptr4
+        bcc     @S4
+
+        clc
+        adc     ptr1
+        tax
+        lda     ptr1+1          ; Hi byte of left op
+        adc     tmp1
+        sta     tmp1
+        txa
+
+@S4:   ror     tmp1
+        ror     a
+        ror     ptr4+1
+        ror     ptr4
+        bcc     @S5
+
+        clc
+        adc     ptr1
+        tax
+        lda     ptr1+1          ; Hi byte of left op
+        adc     tmp1
+        sta     tmp1
+        txa
+
+@S5:   ror     tmp1
+        ror     a
+        ror     ptr4+1
+        ror     ptr4
+        bcc     @S6
+
+        clc
+        adc     ptr1
+        tax
+        lda     ptr1+1          ; Hi byte of left op
+        adc     tmp1
+        sta     tmp1
+        txa
+
+@S6:   ror     tmp1
+        ror     a
+        ror     ptr4+1
+        ror     ptr4
+        bcc     @S7
+
+        clc
+        adc     ptr1
+        tax
+        lda     ptr1+1          ; Hi byte of left op
+        adc     tmp1
+        sta     tmp1
+        txa
+
+@S7:   ror     tmp1
+        ror     a
+        ror     ptr4+1
+        ror     ptr4
+        bcc     @S8
+
+        clc
+        adc     ptr1
+        tax
+        lda     ptr1+1          ; Hi byte of left op
+        adc     tmp1
+        sta     tmp1
+        txa
+
+@S8:   ror     tmp1
+        ror     a
+        ror     ptr4+1
+        ror     ptr4
+        bcc     @S9
+
+        clc
+        adc     ptr1
+        tax
+        lda     ptr1+1          ; Hi byte of left op
+        adc     tmp1
+        sta     tmp1
+        txa
+
+@S9:   ror     tmp1
+        ror     a
+        ror     ptr4+1
+        ror     ptr4
+        bcc     @S10
+
+        clc
+        adc     ptr1
+        tax
+        lda     ptr1+1          ; Hi byte of left op
+        adc     tmp1
+        sta     tmp1
+        txa
+
+@S10:   ror     tmp1
+        ror     a
+        ror     ptr4+1
+        ror     ptr4
+        bcc     @S11
+
+        clc
+        adc     ptr1
+        tax
+        lda     ptr1+1          ; Hi byte of left op
+        adc     tmp1
+        sta     tmp1
+        txa
+
+@S11:   ror     tmp1
+        ror     a
+        ror     ptr4+1
+        ror     ptr4
+        bcc     @S12
+
+        clc
+        adc     ptr1
+        tax
+        lda     ptr1+1          ; Hi byte of left op
+        adc     tmp1
+        sta     tmp1
+        txa
+
+@S12:   ror     tmp1
+        ror     a
+        ror     ptr4+1
+        ror     ptr4
+        bcc     @S13
+
+        clc
+        adc     ptr1
+        tax
+        lda     ptr1+1          ; Hi byte of left op
+        adc     tmp1
+        sta     tmp1
+        txa
+
+@S13:   ror     tmp1
+        ror     a
+        ror     ptr4+1
+        ror     ptr4
+        bcc     @S14
+
+        clc
+        adc     ptr1
+        tax
+        lda     ptr1+1          ; Hi byte of left op
+        adc     tmp1
+        sta     tmp1
+        txa
+
+@S14:   ror     tmp1
+        ror     a
+        ror     ptr4+1
+        ror     ptr4
+        bcc     @S15
+
+        clc
+        adc     ptr1
+        tax
+        lda     ptr1+1          ; Hi byte of left op
+        adc     tmp1
+        sta     tmp1
+        txa
+
+@S15:   ror     tmp1
+        ror     a
+        ror     ptr4+1
+        ror     ptr4
+        lda     ptr4            ; Load the result
         lda     ptr4            ; Load the result
         ldx     ptr4+1
         rts                     ; Done
@@ -65,6 +276,6 @@ tosumulax:
         ldx     ptr4            ; Copy left 16 bit operand to right
         stx     ptr1
         sty     ptr4            ; Copy low 8 bit of right op to left
-        ldy     #8
+        ldy     #$02            ; Four groups of two bits
         jmp     mul8x16a        ; There, ptr4+1 will be also cleared
 

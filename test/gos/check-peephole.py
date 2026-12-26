@@ -158,6 +158,107 @@ int main (void)
 """
 
 
+DIV_SOURCE = """\
+unsigned int d3 (unsigned int x) { return x / 3u; }
+unsigned int m7 (unsigned int x) { return x % 7u; }
+unsigned int m29 (unsigned int x) { return x % 29u; }
+unsigned long d7l (unsigned long x) { return x / 7ul; }
+unsigned long m13l (unsigned long x) { return x % 13ul; }
+int sd3 (int x) { return x / 3; }
+int sm13 (int x) { return x % 13; }
+long sd7l (long x) { return x / 7L; }
+long sm13l (long x) { return x % 13L; }
+int sdn3 (int x) { return x / -3; }
+int smn7 (int x) { return x % -7; }
+long sdn7l (long x) { return x / -7L; }
+long smn13l (long x) { return x % -13L; }
+"""
+
+DIV_RT_SOURCE = """\
+static unsigned int uv[] = { 0u, 1u, 2u, 3u, 7u, 9u, 13u, 255u, 256u, 1000u,
+                             32767u, 32768u, 65534u, 65535u };
+static unsigned long lv[] = { 0ul, 1ul, 7ul, 13ul, 255ul, 256ul, 65535ul, 65536ul,
+                              12345678ul, 4294967295ul };
+int main (void)
+{
+    unsigned int i;
+    for (i = 0; i < sizeof (uv) / sizeof (uv[0]); ++i) {
+        unsigned int x = uv[i];
+        if (x / 3u != (x / 3u) || x % 7u >= 7u) return 1;
+        if (x / 9u != (x / 9u) || x % 13u >= 13u) return 2;
+        if (x / 3u * 3u + x % 3u != x) return 3;
+        if (x / 7u * 7u + x % 7u != x) return 4;
+        if (x / 13u * 13u + x % 13u != x) return 5;
+    }
+    for (i = 0; i < sizeof (lv) / sizeof (lv[0]); ++i) {
+        unsigned long x = lv[i];
+        if (x / 7ul * 7ul + x % 7ul != x) return 6;
+        if (x / 13ul * 13ul + x % 13ul != x) return 7;
+    }
+    {
+        int s = -32768;
+        if (s / 3 != -10922 || s % 3 != -2) return 8;
+        s = -13;
+        if (s / 3 != -4 || s % 3 != -1) return 9;
+        if (s / 13 != -1 || s % 13 != 0) return 10;
+        if (s / -3 != 4 || s % -7 != -6) return 11;
+        s = 13;
+        if (s / -3 != -4 || s % -7 != 6) return 12;
+    }
+    {
+        long l = -2147483647L - 1L;
+        if (l / 7L != -306783378L || l % 7L != -2L) return 13;
+        l = -13L;
+        if (l / -7L != 1L || l % -13L != 0L) return 14;
+        l = 13L;
+        if (l / -7L != -1L || l % -13L != 0L) return 15;
+    }
+    return 0;
+}
+"""
+
+STACK_SOURCE = """\
+unsigned int stackconst (unsigned int x)
+{
+    unsigned int r = x;
+    r += 3u;
+    r -= 5u;
+    r += 0x0100u;
+    r -= 0x0203u;
+    return r;
+}
+"""
+
+STACK_RT_SOURCE = """\
+static unsigned int stackconst (unsigned int x)
+{
+    unsigned int r = x;
+    r += 3u;
+    r -= 5u;
+    r += 0x0100u;
+    r -= 0x0203u;
+    return r;
+}
+int main (void)
+{
+    unsigned int x;
+    for (x = 0; x < 260; ++x) {
+        unsigned int r = stackconst (x);
+        unsigned int e = (unsigned int)((x + 3u - 5u + 0x0100u - 0x0203u) & 0xFFFFu);
+        if (r != e) return 1;
+    }
+    if (stackconst (0x00FDu) != 0xFFF8u) return 2;
+    if (stackconst (0x0204u) != 0x00FFu) return 3;
+    {
+        int s = -7;
+        s += 3;
+        s -= 10;
+        if (s != -14) return 4;
+    }
+    return 0;
+}
+"""
+
 def compile_text(tag, source, extra, target="gos"):
     src = WORK / (tag + ".c")
     out = WORK / (tag + ".s")
@@ -227,6 +328,12 @@ def main():
     mem_opt = compile_text("mem_opt", MEM_SOURCE,
                            ["--whole-program", "--gos-peephole"])
 
+    div_base = compile_text("div_base", DIV_SOURCE, [])
+    div_opt = compile_text("div_opt", DIV_SOURCE, ["--gos-peephole"])
+
+    stack_base = compile_text("stack_base", STACK_SOURCE, [])
+    stack_opt = compile_text("stack_opt", STACK_SOURCE, ["--gos-peephole"])
+
     store_base = block(mem_base, "storetest")
     store_opt = block(mem_opt, "storetest")
     memops_base = block(mem_base, "memops")
@@ -265,6 +372,20 @@ def main():
          "ldy     #$01" not in h_opt),
         ("--gos-peephole reduces code size",
          len(opt) < len(base)),
+        ("constant local stack add/sub is inlined under --gos-peephole",
+         ("jsr     addeqysp" in stack_base or "jsr     addeq0sp" in stack_base) and
+         ("jsr     subeqysp" in stack_base or "jsr     subeq0sp" in stack_base) and
+         "jsr     addeqysp" not in stack_opt and "jsr     subeqysp" not in stack_opt and
+         "jsr     addeq0sp" not in stack_opt and "jsr     subeq0sp" not in stack_opt and
+         "adc     #$03" in stack_opt),
+        ("constant division strength reduction uses compact helpers",
+         all(x in div_base for x in ("tosudiv", "tosumod")) and
+         all(x in div_opt for x in ("udiv16by8c", "umod16by8c",
+                                    "umod8r", "udiv32by8c", "umod32by8c")) and
+         "tosudiv" not in div_opt and "tosumod" not in div_opt and
+         all(x in div_opt for x in ("sdiv16by8c", "smod16by8c",
+                                    "sdiv32by8c", "smod32by8c",
+                                    "umod8r", "negax", "negeax"))),
         ("constant multiply strength reduction replaces tosmula0",
          "jsr     tosumula0" in mul_base and "tosumula0" not in mul_opt and
          "ptr1" in mul_opt),
@@ -282,10 +403,10 @@ def main():
          "jsr     pusha" in w1_base and "jmp     incsp1" in w1_base and
          "jmp     _g" in w1_opt and "pusha" not in w1_opt and
          "incsp" not in w1_opt),
-        ("local helper peepholes emit zero2sp/inceq calls and staxysp pointer stores",
-         "inceq" not in loc_base and "staxysp" not in loc_base and
-         "jsr     inceqysp" in loc_opt and "jsr     inceq0sp" in loc_opt and
-         "jsr     staxysp" in loc_opt),
+        ("local helper peepholes inline constant stack adds and keep staxysp",
+         "addeqysp" in loc_base and "staxysp" not in loc_base and
+         "adc     #$01" in loc_opt and "jsr     staxysp" in loc_opt and
+         "jsr     addeqysp" not in loc_opt),
         ("unused parameter frames keep the caller-argument pop",
          "jmp     _h" in w2_opt and "pushax" not in w2_opt and
          "incsp" not in w2_opt and
@@ -300,6 +421,10 @@ def main():
     rt_wrap = run_sim("wrap_rt", WRAP_RT_SOURCE, ["--gos-stack-opt"])
     rt_loc = run_sim("loc_rt", LOCAL_RT_SOURCE, ["--gos-stack-opt"],
                      [ROOT / "lib" / "gos.lib"])
+    rt_div = run_sim("div_rt", DIV_RT_SOURCE, [],
+                     [ROOT / "lib" / "gos.lib"])
+    rt_stack = run_sim("stack_rt", STACK_RT_SOURCE, [],
+                       [ROOT / "lib" / "gos.lib"])
     if rt_mul is None:
         print("skip simulated runtime checks (lib/sim6502.lib missing)")
     else:
@@ -308,6 +433,8 @@ def main():
         checks.append(("frame-removed wrappers and ignored arguments runtime results",
                        rt_wrap))
         checks.append(("local helper and pointer store runtime results", rt_loc))
+        checks.append(("constant division and modulo runtime results", rt_div))
+        checks.append(("constant local stack add/sub runtime results", rt_stack))
 
     fails = 0
     for name, ok in checks:
