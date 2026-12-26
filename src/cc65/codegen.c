@@ -2964,6 +2964,111 @@ static int GosMulConst (unsigned flags, unsigned Val)
 
 
 
+
+
+static int GosMulConstLong (unsigned flags, unsigned long Val)
+/* GordonOS fork: multiply the 32-bit value in EAX by a positive constant
+** using a signed power-of-two (NAF) shift/add/subtract sequence. The
+** original operand is kept in ptr1/ptr2 while the accumulator is built.
+*/
+{
+    unsigned Pos[32];
+    int      Sign[32];
+    int      Count = 0;
+    unsigned long X = Val;
+    int      Bit = 0;
+    int      Prev;
+    int      I;
+
+    if (Val < 2 || ((flags & CF_UNSIGNED) == 0 && Val > 0x7FFFFFFFUL)) {
+        return 0;
+    }
+
+    while (X != 0) {
+        if (X & 1) {
+            int D = ((X & 3) == 3) ? -1 : 1;
+            if (Count >= (int)(sizeof (Pos) / sizeof (Pos[0]))) {
+                return 0;
+            }
+            Pos[Count] = (unsigned) Bit;
+            Sign[Count] = D;
+            ++Count;
+            if (D > 0) {
+                X = (X - 1) >> 1;
+            } else {
+                X = (X + 1) >> 1;
+            }
+        } else {
+            X >>= 1;
+        }
+        ++Bit;
+    }
+
+    if (Count < 2 || Count > 5) {
+        return 0;
+    }
+    /* The sequence starts from the top digit with +1; a digit at bit 32 is
+    ** a 2^32 carry, not representable without a sign correction. */
+    for (I = 0; I < Count; ++I) {
+        if (Pos[I] >= 32) {
+            return 0;
+        }
+    }
+
+    /* Save EAX = original operand in ptr1 (low word) and ptr2 (high word),
+    ** restoring A so EAX still holds the value before the first shift. */
+    AddCodeLine ("sta ptr1");
+    AddCodeLine ("stx ptr1+1");
+    AddCodeLine ("lda sreg");
+    AddCodeLine ("sta ptr2");
+    AddCodeLine ("lda sreg+1");
+    AddCodeLine ("sta ptr2+1");
+    AddCodeLine ("lda ptr1");
+
+    Prev = (int) Pos[Count - 1];
+    for (I = Count - 2; I >= 0; --I) {
+        int Shift = Prev - (int) Pos[I];
+        if (Shift > 0) {
+            g_asl (flags, (unsigned long) Shift);
+        }
+        if (Sign[I] > 0) {
+            AddCodeLine ("clc");
+            AddCodeLine ("adc ptr1");
+            AddCodeLine ("pha");
+            AddCodeLine ("txa");
+            AddCodeLine ("adc ptr1+1");
+            AddCodeLine ("tax");
+            AddCodeLine ("lda sreg");
+            AddCodeLine ("adc ptr2");
+            AddCodeLine ("sta sreg");
+            AddCodeLine ("lda sreg+1");
+            AddCodeLine ("adc ptr2+1");
+            AddCodeLine ("sta sreg+1");
+            AddCodeLine ("pla");
+        } else {
+            AddCodeLine ("sec");
+            AddCodeLine ("sbc ptr1");
+            AddCodeLine ("pha");
+            AddCodeLine ("txa");
+            AddCodeLine ("sbc ptr1+1");
+            AddCodeLine ("tax");
+            AddCodeLine ("lda sreg");
+            AddCodeLine ("sbc ptr2");
+            AddCodeLine ("sta sreg");
+            AddCodeLine ("lda sreg+1");
+            AddCodeLine ("sbc ptr2+1");
+            AddCodeLine ("sta sreg+1");
+            AddCodeLine ("pla");
+        }
+        Prev = (int) Pos[I];
+    }
+    if (Prev > 0) {
+        g_asl (flags, (unsigned long) Prev);
+    }
+    return 1;
+}
+
+
 void g_mul (unsigned flags, unsigned long val)
 /* Primary = TOS * Primary */
 {
@@ -3011,6 +3116,12 @@ void g_mul (unsigned flags, unsigned long val)
         (flags & CF_FORCECHAR) == 0 &&
         ((flags & CF_TYPEMASK) == CF_CHAR || (flags & CF_TYPEMASK) == CF_INT) &&
         GosMulConst (flags, (unsigned) val)) {
+        return;
+    }
+    if ((flags & CF_CONST) && IS_Get (&GosPeephole) &&
+        (flags & CF_FORCECHAR) == 0 &&
+        (flags & CF_TYPEMASK) == CF_LONG &&
+        GosMulConstLong (flags, val)) {
         return;
     }
 

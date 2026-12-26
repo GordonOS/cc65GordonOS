@@ -926,10 +926,15 @@ void AdjustStackOffset (StackOpData* D, unsigned Offs)
                 /* The Y load is just before the stack access, adjust it */
                 CE_SetNumArg (P, P->Num - Offs);
             } else {
-                /* Insert a new load instruction before the stack access */
+                /* Insert a new load instruction before the stack access.
+                ** If the access carries labels (a branch target), the new
+                ** load must execute on that path too: move the labels onto
+                ** the inserted instruction.
+                */
                 const char* Arg = MakeHexArg (E->RI->In.RegY - Offs);
                 CodeEntry* X = NewCodeEntry (OP65_LDY, AM65_IMM, Arg, 0, E->LI);
                 InsertEntry (D, X, I++);
+                CS_MoveLabels (D->Code, E, X);
             }
 
             /* If we need the value of Y later, be sure to reload it */

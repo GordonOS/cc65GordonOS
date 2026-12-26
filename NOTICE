@@ -151,8 +151,10 @@ GordonOS modifications
     reduction (src/cc65/codegen.c), conservative basic-block stack/ZP
     store-load and dead stack-store peepholes and frame-prologue side-effect
     safe-guard (src/cc65/coptgos.c), and leading-zero byte skip in
-    libsrc/runtime/gosdiv32.s; extended test/gos/check-peephole.py and fixed
-    fuzz seed 2009 as a regression.
+    libsrc/runtime/gosdiv32.s; added 32-bit constant multiply NAF
+    (GosMulConstLong), fixed AdjustStackOffset label placement on inserted Y
+    loads; extended test/gos/check-peephole.py and fixed fuzz seeds 2009/3044
+    as regressions.
   - Deleted or removed upstream files as listed in the git history.
 
   Initial visible-fork notice commit:
