@@ -101,6 +101,16 @@ void GosKnownCallOutputs (const CodeEntry* E, RegContents* Out, const RegContent
             Out->RegY = (In->RegY + 1) & 0xFF;
         }
 
+    /* Stack +=/-= helpers leave Y at the high-byte offset */
+    } else if (strcmp (Name, "addeqysp") == 0 ||
+               strcmp (Name, "subeqysp") == 0) {
+        if (RegValIsKnown (In->RegY)) {
+            Out->RegY = (In->RegY + 1) & 0xFF;
+        }
+    } else if (strcmp (Name, "addeq0sp") == 0 ||
+               strcmp (Name, "subeq0sp") == 0) {
+        Out->RegY = 1;
+
     /* staspidx saves and restores A/X/Y around the indirect store */
     } else if (strcmp (Name, "staspidx") == 0) {
         Out->RegA = In->RegA;
@@ -547,6 +557,62 @@ unsigned OptGosPeephole (CodeSeg* S)
     while (I < CS_GetEntryCount (S)) {
         CodeEntry* E0 = CS_GetEntry (S, I);
         CodeEntry* E1 = (I + 1 < CS_GetEntryCount (S)) ? CS_GetEntry (S, I + 1) : 0;
+
+        /* ldx #0; lda #imm; jsr pushax -> lda #imm; jsr pusha0.  The
+        ** pusha0 entry sets X=0 inside the same helper object, so the site
+        ** loses a two-byte LDX and keeps the same registers/flags contract. */
+        if (I + 2 < CS_GetEntryCount (S) && E0->OPC == OP65_LDX &&
+            E0->AM == AM65_IMM && CE_IsKnownImm (E0, 0) && E1 != 0 &&
+            !CE_HasLabel (E1) && E1->OPC == OP65_LDA && E1->AM == AM65_IMM &&
+            CE_IsConstImm (E1)) {
+            CodeEntry* E2 = CS_GetEntry (S, I + 2);
+            if (E2->OPC == OP65_JSR && E2->Arg != 0 &&
+                strcmp (E2->Arg, "pushax") == 0) {
+                CodeEntry* X = NewCodeEntry (OP65_LDA, AM65_IMM, E1->Arg,
+                                             0, E1->LI);
+                CS_MoveLabels (S, E0, X);
+                CS_InsertEntry (S, X, I);
+                CS_DelEntries (S, I + 1, 2);
+                CE_SetArg (CS_GetEntry (S, I + 1), "pusha0");
+                ++Changes;
+                CS_GenRegInfo (S);
+                I = 0;
+                continue;
+            }
+        }
+
+        /* A zero (or canonical) offset load immediately before a stack helper
+        ** can use the fixed-offset entry instead.  Both entries live in the
+        ** same runtime object, so this removes the two-byte LDY at the site
+        ** without adding any library code or cycles. */
+        if (E1 != 0 && E0->OPC == OP65_LDY && E0->AM == AM65_IMM &&
+            CE_IsConstImm (E0) && E1->OPC == OP65_JSR && E1->Arg != 0) {
+            const char* NewName = 0;
+            if (CE_IsKnownImm (E0, 0)) {
+                if (strcmp (E1->Arg, "addeqysp") == 0) {
+                    NewName = "addeq0sp";
+                } else if (strcmp (E1->Arg, "subeqysp") == 0) {
+                    NewName = "subeq0sp";
+                } else if (strcmp (E1->Arg, "staxysp") == 0) {
+                    NewName = "stax0sp";
+                }
+            } else if (CE_IsKnownImm (E0, 1) &&
+                       strcmp (E1->Arg, "ldaxysp") == 0) {
+                NewName = "ldax0sp";
+            } else if (CE_IsKnownImm (E0, 3) &&
+                       strcmp (E1->Arg, "pushwysp") == 0) {
+                NewName = "pushw0sp";
+            }
+            if (NewName != 0) {
+                CS_MoveLabels (S, E0, E1);
+                CE_SetArg (E1, NewName);
+                CS_DelEntry (S, I);
+                ++Changes;
+                CS_GenRegInfo (S);
+                I = 0;
+                continue;
+            }
+        }
 
         /* Remove an `ora #$00` whose N/Z flags are not used before they are
         ** overwritten again. A and all other flags are unchanged by it.

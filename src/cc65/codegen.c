@@ -1958,6 +1958,26 @@ void g_addeqlocal (unsigned flags, int Offs, unsigned long val)
             /* FALLTHROUGH */
 
         case CF_INT:
+            if ((flags & CF_CONST) && IS_Get (&GosPeephole) &&
+                (val & 0xFFFF) != 0) {
+                /* GordonOS fork: add a 16-bit constant to a local in place
+                ** instead of loading AX and calling addeqysp.  AX and the
+                ** low-byte N/Z flags match the helper; the extra low-byte
+                ** load is done after the high-byte update. */
+                AddCodeLine ("ldy #$%02X", Offs);
+                AddCodeLine ("clc");
+                AddCodeLine ("lda (c_sp),y");
+                AddCodeLine ("adc #$%02X", (int)(val & 0xFF));
+                AddCodeLine ("sta (c_sp),y");
+                AddCodeLine ("iny");
+                AddCodeLine ("lda (c_sp),y");
+                AddCodeLine ("adc #$%02X", (int)((val >> 8) & 0xFF));
+                AddCodeLine ("sta (c_sp),y");
+                AddCodeLine ("tax");
+                AddCodeLine ("dey");
+                AddCodeLine ("lda (c_sp),y");
+                break;
+            }
             AddCodeLine ("ldy #$%02X", Offs);
             if (flags & CF_CONST) {
                 if (IS_Get (&CodeSizeFactor) >= 400) {
@@ -2210,6 +2230,24 @@ void g_subeqlocal (unsigned flags, int Offs, unsigned long val)
             /* FALLTHROUGH */
 
         case CF_INT:
+            if ((flags & CF_CONST) && IS_Get (&GosPeephole) &&
+                (val & 0xFFFF) != 0) {
+                /* GordonOS fork: subtract a 16-bit constant from a local in
+                ** place; same result AX/flags as subeqysp. */
+                AddCodeLine ("ldy #$%02X", Offs);
+                AddCodeLine ("sec");
+                AddCodeLine ("lda #$%02X", (int)(~(val & 0xFF) & 0xFF));
+                AddCodeLine ("adc (c_sp),y");
+                AddCodeLine ("sta (c_sp),y");
+                AddCodeLine ("iny");
+                AddCodeLine ("lda #$%02X", (int)(~((val >> 8) & 0xFF) & 0xFF));
+                AddCodeLine ("adc (c_sp),y");
+                AddCodeLine ("sta (c_sp),y");
+                AddCodeLine ("tax");
+                AddCodeLine ("dey");
+                AddCodeLine ("lda (c_sp),y");
+                break;
+            }
             if (flags & CF_CONST) {
                 g_getimmed (flags, val, 0);
             }
