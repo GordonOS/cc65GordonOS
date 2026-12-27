@@ -59,8 +59,8 @@ def build(name, source, link_extra=()):
 def parse_go(blob):
     assert blob[:2] == b"GO", "missing GO magic"
     code_size = struct.unpack_from("<H", blob, 5)[0]
-    name_len = blob[12]
-    trailer = 13 + name_len
+    name_len = blob[13]
+    trailer = 14 + name_len
     fixup_count = struct.unpack_from("<H", blob, trailer)[0]
     fixup_offs = struct.unpack_from("<H", blob, trailer + 2)[0]
     assert fixup_offs == 256 + code_size, "bad fixup offset"
@@ -141,6 +141,22 @@ def main():
     text = r.stdout + r.stderr
     check("a byte moving by two pages is refused",
           r.returncode != 0 and "not position independent" in text, text)
+
+    # Header layout: the 24-bit libMask occupies +10..+12 and name_len is +13.
+    r, out = build("mask24", "\n".join([
+        '.segment "CODE"',
+        '.export start',
+        'start:',
+        '    rts',
+        '',
+    ]), ["-D", "__GOS_HDR_LIBMASK__=$ABCDEF"])
+    if r.returncode == 0:
+        blob = out.read_bytes()
+        check("24-bit libMask is written at +10..+12 and name_len at +13",
+              blob[10:13] == bytes([0xEF, 0xCD, 0xAB]) and blob[13] == 4,
+              "mask=%s namelen=%d" % (blob[10:13].hex(), blob[13]))
+    else:
+        check("24-bit libMask link succeeds", False, r.stdout + r.stderr)
 
     # Negative: an expression whose low byte moves by a non-page delta.
     r, out = build("lowbyte", "\n".join([

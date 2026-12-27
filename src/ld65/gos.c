@@ -57,7 +57,7 @@
 #define GOS_HDR_ZP_BASE     8
 #define GOS_HDR_ZP_LEN      9
 #define GOS_HDR_LIBMASK     10
-#define GOS_HDR_NAME_LEN    12
+#define GOS_HDR_NAME_LEN    13
 #define GOS_HDR_ABI         255
 #define GOS_NAME_MAX        32
 #define GOS_SHIFT           0x100L      /* one pool page */
@@ -620,7 +620,7 @@ void GosWriteTarget (GosDesc* D, File* F)
         DataSize < 0 || DataSize > 0xFF ||
         ZpBase < 0 || ZpBase > 0xFF ||
         ZpLen < 0 || ZpLen > 0xFF ||
-        LibMask < 0 || LibMask > 0xFFFF ||
+        LibMask < 0 || LibMask > 0xFFFFFF ||
         Abi < 0 || Abi > 0xFF) {
         Error ("GordonOS format: header metadata value is out of range");
     }
@@ -676,7 +676,9 @@ void GosWriteTarget (GosDesc* D, File* F)
     Hdr[GOS_HDR_DATA_SIZE] = (unsigned char) DataSize;
     Hdr[GOS_HDR_ZP_BASE]   = (unsigned char) ZpBase;
     Hdr[GOS_HDR_ZP_LEN]    = (unsigned char) ZpLen;
-    GosPut16 (Hdr, GOS_HDR_LIBMASK, LibMask);
+    Hdr[GOS_HDR_LIBMASK]      = (unsigned char) (LibMask & 0xFF);
+    Hdr[GOS_HDR_LIBMASK + 1]  = (unsigned char) ((LibMask >> 8) & 0xFF);
+    Hdr[GOS_HDR_LIBMASK + 2]  = (unsigned char) ((LibMask >> 16) & 0xFF);
     Hdr[GOS_HDR_NAME_LEN]  = (unsigned char) NameLen;
     for (I = 0; I < (unsigned) NameLen; ++I) {
         Hdr[GOS_HDR_NAME_LEN + 1 + I] = Name[I];
